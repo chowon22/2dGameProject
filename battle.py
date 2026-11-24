@@ -6,7 +6,8 @@
 - 고르기: 살아 있는 아군마다 이번 턴 행동을 하나씩 고른다 (plan). 다 고르면 적도 고른다 (plan_enemies)
   · 이동: 붙은 빈칸(앞뒤·위아래 한 칸)으로
   · 수비: 이번 턴 받는 피해 x DEFEND_MUL
-  · 공격: 평타로 적 하나. 근거리는 적 앞줄(0·1·2)만, 원거리는 모든 칸
+  · 공격: 평타로 적 하나. 근거리는 적 앞줄(0·1·2) 중 가까운 칸만 — 자기 줄과 바로 옆 줄 (가운데 줄이면 3칸,
+    가장자리 줄이면 2칸). 원거리는 모든 칸
   · 스킬: 역할마다 가진 스킬(ROLE_SKILLS) 중 하나. 적에게 쓰는 스킬은 공격처럼 공격 단계에,
     자기에게 쓰는 스킬(self)은 대상 없이 수비 단계에 해낸다 — 탱커 도발: 이번 턴 적의 공격이 모두 탱커에게,
     도발한 탱커는 받는 피해 x TAUNT_GUARD
@@ -128,7 +129,9 @@ class Battle:
     def can_hit(self, f, target, skill='basic'):
         if not target or not target.alive or target.side == f.side:
             return False
-        return self.skill_reach(f, skill) == 'far' or target.slot in FRONT
+        if self.skill_reach(f, skill) == 'far':
+            return True
+        return target.slot in FRONT and abs(target.slot % 3 - f.slot % 3) <= 1   # 가까운 앞줄 (옆 줄까지)
 
     def targets(self, f, skill='basic'):
         return [t for t in self.alive(self.foe_side(f)) if self.can_hit(f, t, skill)]

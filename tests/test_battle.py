@@ -132,6 +132,14 @@ class BattleTest(unittest.TestCase):
         self.assertNotIn('attack', b.kinds(melee))
         self.assertFalse(b.plan(melee, 'attack', back))
 
+    def test_melee_reaches_near_lanes(self):
+        foes = [{'hp': 10, 'atk': 1}] * 3
+        for slot, lanes in ((0, {0, 1}), (1, {0, 1, 2}), (2, {1, 2}), (5, {1, 2})):
+            b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}], foes, ally_slots=[slot])
+            self.assertEqual({e.slot for e in b.targets(b.allies[0])}, lanes, slot)   # 가장자리면 2칸
+        b = self.make([{'hp': 10, 'atk': 1, 'role': 'ranged'}], foes, ally_slots=[0])
+        self.assertEqual(len(b.targets(b.allies[0])), 3)                               # 원거리는 다
+
     def test_plan_and_undo(self):
         b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}, {'hp': 10, 'atk': 1, 'role': 'tank'}],
                       [{'hp': 10, 'atk': 1}])

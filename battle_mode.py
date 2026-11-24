@@ -3,7 +3,7 @@
 
 - 왼쪽에 내 유닛(놓은 자리 그대로, 틀에 맞춰 숨쉬는 그림), 오른쪽에 그 스테이지 몬스터. 편마다 앞줄 3칸 + 뒷줄 3칸
 - 고르기: 앞줄부터 아군마다 (발밑이 노랗게 ▼) 위쪽 행동 줄에서 고른다
-  · 이동 → 밝혀진 붙은 빈칸을 누른다 / 수비 → 바로 / 공격(평타) → 칠 적 (근거리는 앞줄만)
+  · 이동 → 밝혀진 붙은 빈칸을 누른다 / 수비 → 바로 / 공격(평타) → 칠 적 (근거리는 가까운 앞줄만: 자기 줄과 옆 줄)
   · 스킬 → 스킬 이름 줄에서 고르기 → (적에게 쓰는 스킬이면) 칠 적. 자기에게 쓰는 스킬(도발)은 바로
   · 지원(서포터) → 도울 아군 / 넘기기. 행동 버튼 없이 적을 바로 눌러도 공격 (서포터는 아군을 눌러 지원)
   · 되돌리기: 앞 아군의 고르기를 다시. 오른쪽 클릭·Esc: 고르던 것 취소
@@ -326,7 +326,7 @@ def click(mx, my):
         if battle_state.can_hit(f, g, sk):
             commit(f, 'attack' if sk == 'basic' else 'skill', g, sk)
         else:
-            popups.append(['근거리는 앞줄만 칠 수 있어요', v['x'], v['y'] + 140, 1.2, SOFT])
+            popups.append(['가까운 앞줄 적만 칠 수 있어요', v['x'], v['y'] + 140, 1.2, SOFT])
     elif g.side == f.side and f.role == 'support' and mode in ('support', None):
         commit(f, 'support', g)
 
@@ -661,7 +661,7 @@ def draw_hud():
     if f:
         name = label(view_of(f))
         msg = {'move': f'{name}: 어디로 갈까요?', 'skill': f'{name}: 어떤 스킬을 쓸까요?',
-               'attack': f'{name}: 누구를 칠까요?' + ('' if f.reach == 'far' else ' (앞줄만)'),
+               'attack': f'{name}: 누구를 칠까요?' + ('' if f.reach == 'far' else ' (가까운 앞줄만)'),
                'support': f'{name}: 누구를 도울까요?'}.get(mode, f'{name}: 무엇을 할까요?')
     elif battle_state.phase == 'run' and anim:
         act = anim['act']
