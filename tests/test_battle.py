@@ -175,19 +175,29 @@ class BattleTest(unittest.TestCase):
         self.assertEqual(b.allies[0].hp, 100 - round(20 * battle.DEFEND_MUL))
         self.assertFalse(b.allies[0].defending)                    # 수비는 그 턴만
 
-    def test_retarget_and_move_away(self):
-        b = self.make([{'hp': 100, 'atk': 5, 'role': 'melee', 'speed': 1}],
+    def test_attack_hits_cell(self):
+        b = self.make([{'hp': 100, 'atk': 5, 'role': 'melee', 'speed': 1}, {'hp': 100, 'atk': 5, 'role': 'ranged'}],
                       [{'hp': 100, 'atk': 1, 'speed': 9}, {'hp': 100, 'atk': 1, 'speed': 9}], enemy_slots=[0, 1])
-        a = b.allies[0]
+        a, r = b.allies
         e0, e1 = b.enemies
         b.plan(a, 'attack', e0)
-        e0.hp = 0                                                  # 노린 적이 먼저 쓰러지면
-        act, why = b.prepare({'actor': a, 'kind': 'attack', 'target': e0, 'skill': 'basic'})
-        self.assertIs(act['target'], e1)                           # 닿는 다른 적을 친다
-        e1.slot = 4                                                # 뒷줄로 가 버리면
-        act, why = b.prepare({'actor': a, 'kind': 'attack', 'target': e1, 'skill': 'basic'})
-        self.assertIsNone(act)
-        self.assertTrue(why)
+        planned = b.plans[a]
+        self.assertEqual(planned['cell'], 0)                      # 유닛이 아니라 칸을 노린다
+        e0.slot = 3                                               # 뒤로 피하면
+        act, _ = b.prepare(planned)
+        self.assertIsNone(act['target'])
+        self.assertTrue(b.execute(act)['miss'])                   # 빗나감
+        e1.slot = 0                                               # 다른 적이 그 칸에 들어오면
+        act, _ = b.prepare(planned)
+        self.assertIs(act['target'], e1)                          # 그 적이 맞는다
+
+    def test_move_dodges_enemy(self):
+        b = self.make([{'hp': 100, 'atk': 1, 'role': 'melee'}], [{'hp': 100, 'atk': 30, 'reach': 'far'}])
+        a = b.allies[0]
+        b.plan(a, 'move', 3)                                      # 적이 노린 칸에서 비켜난다
+        self.play(b)
+        self.assertEqual(a.hp, 100)
+        self.assertEqual(a.slot, 3)
 
     def test_lose(self):
         b = self.make([{'hp': 5, 'atk': 1, 'role': 'melee'}], [{'hp': 100, 'atk': 10}])
@@ -240,7 +250,7 @@ class BattleTest(unittest.TestCase):
                       [{'hp': 999, 'atk': 5}], ally_slots=[3, 0])
         melee, tank = b.allies                                    # 칸 순서로 놓인다
         b.taunters['ally'] = tank                                 # 뒷줄 탱커는 근거리 적에게 닿지 않는다
-        a, _ = b.prepare({'actor': b.enemies[0], 'kind': 'attack', 'target': melee, 'skill': 'basic'})
+        a, _ = b.prepare(b.action(b.enemies[0], 'attack', melee))
         self.assertIs(a['target'], melee)
 
     def test_speed_stat(self):

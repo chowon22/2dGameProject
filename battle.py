@@ -15,7 +15,9 @@
   · 넘기기: 아무것도 안 함
 - 해내기 (queue 순서대로 prepare → execute): 이동 → 수비·지원 → 공격. 같은 단계 안에서는 스피드가 빠른 순
   (아군·적 섞어서. 같으면 아군 먼저, 그다음 칸 순). 먼저 쓰러진 유닛은 행동하지 못한다.
-  공격할 때 노린 적이 이미 쓰러졌거나 닿지 않는 칸으로 갔으면 닿는 다른 적을 친다 (없으면 헛손질)
+- 공격은 유닛이 아니라 칸을 노린다: 고를 때 누른 유닛이 서 있던 칸(cell)에, 칠 때 서 있는 유닛이 맞는다.
+  이동으로 그 칸을 떠났으면 피하고(빗나감), 다른 유닛이 그 칸으로 들어왔으면 그 유닛이 맞는다.
+  적도 아군이 고른 뒤 그때 아군이 서 있는 칸을 노리므로, 이동은 공격을 피하는 수가 된다 (도발은 예외: 탱커에게)
 - 적: 닿는 아군이 있으면 공격 (탱커가 있으면 탱커 쪽으로 더 자주), 없으면 수비.
   근거리 적이 뒷줄에 있고 바로 앞 칸이 비었으면 ADVANCE 확률로 앞으로 나온다 (뒷줄에 숨어 버티지 않게)
 - 적이 다 쓰러지면 승리, 아군이 다 쓰러지면 패배
@@ -185,10 +187,17 @@ class Battle:
         """행동을 고른다. 고를 수 없는 행동이면 False."""
         if not self.valid(f, kind, target, skill):
             return False
-        self.plans[f] = {'actor': f, 'kind': kind, 'target': target, 'skill': skill}
+        self.plans[f] = self.action(f, kind, target, skill)
         if f not in self.planned:
             self.planned.append(f)
         return True
+
+    def action(self, f, kind, target=None, skill='basic'):
+        """행동 기록. 공격·적에게 쓰는 스킬은 노린 칸(cell)도 적어 둔다."""
+        a = {'actor': f, 'kind': kind, 'target': target, 'skill': skill}
+        if kind in ('attack', 'skill') and target is not None:
+            a['cell'] = target.slot
+        return a
 
     def unplan(self):
         """마지막에 고른 아군의 행동을 지운다. 그 아군을 돌려준다 (없으면 None)."""
@@ -212,7 +221,7 @@ class Battle:
                 continue
             target = self.pick_target(e)
             if target:
-                self.plans[e] = {'actor': e, 'kind': 'attack', 'target': target, 'skill': 'basic'}
+                self.plans[e] = self.action(e, 'attack', target)
             else:
                 self.plans[e] = {'actor': e, 'kind': 'defend', 'target': None, 'skill': 'basic'}
 
@@ -243,7 +252,8 @@ class Battle:
         return sorted(acts, key=self.order_key)
 
     def prepare(self, a):
-        """해내기 직전 확인: (해낼 행동 또는 None, 못 할 때 까닭). 공격 대상이 없어졌으면 닿는 적으로 바꾼다."""
+        """해내기 직전 확인: (해낼 행동 또는 None, 못 할 때 까닭).
+        공격은 노린 칸에 지금 서 있는 유닛이 대상 (아무도 없으면 target None = 빗나감). 도발한 탱커가 있으면 탱커."""
         f = a['actor']
         if not f.alive:
             return None, None
@@ -260,14 +270,9 @@ class Battle:
             return a, None
         if kind in ('attack', 'skill'):
             lure = self.taunters.get(self.foe_side(f))
-            if lure is not None and lure is not a['target'] and self.can_hit(f, lure, a['skill']):
-                return dict(a, target=lure, lured=True), None    # 도발에 끌려간다
-            if not self.can_hit(f, a['target'], a['skill']):
-                tgts = self.targets(f, a['skill'])
-                if not tgts:
-                    return None, '닿는 적이 없어요'
-                a = dict(a, target=self.rng.choice(tgts))
-            return a, None
+            if lure is not None and self.can_hit(f, lure, a['skill']):
+                return dict(a, target=lure, lured=lure.slot != a['cell']), None   # 도발에 끌려간다
+            return dict(a, target=self.at(self.foe_side(f), a['cell'])), None
         return a, None
 
     def execute(self, a):
@@ -285,6 +290,9 @@ class Battle:
             if a['skill'] == 'taunt':
                 self.taunters[f.side] = f
             return {'kind': a['skill']}
+        if t is None:   # 노린 칸이 비었다 (이동해서 피함)
+            f.boost = False
+            return {'kind': 'attack', 'miss': True, 'cell': a['cell']}
         dmg, mul = self.attack(f, t, a['skill'])
         return {'kind': 'attack', 'dmg': dmg, 'mul': mul, 'target': t, 'killed': not t.alive}
 

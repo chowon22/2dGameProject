@@ -10,6 +10,7 @@
   고른 행동은 아군 머리 위에 적힌다
 - 해내기: 다 고르면 적도 고르고 이동 → 수비·지원 → 공격 순서로, 단계마다 스피드 빠른 순 (아군·적 섞어서)
   근딜은 달려가 휘두르고, 원딜은 제자리에서 화살을 쏜다 (화살이 닿는 순간 피해)
+  공격은 고를 때 그 유닛이 서 있던 칸을 노린다: 그 칸이 비었으면 빈칸에 휘두르고 '빗나갔다!'
 - 체력바 대신 그림이 흐려진다 (PRD 1.4: 그림이 곧 체력): 맞으면 바로 반투명, 체력이 줄수록 더 흐리게. 발밑에 네모 체력바
 - 잉크: 몬스터를 쓰러뜨리는 그 순간 떨어뜨린 잉크를 바로 받는다 (지거나 도망가도 받은 건 그대로)
 - 끝: 승리면 다음 스테이지가 열리고, 처음 깬 스테이지면 첫 클리어 보너스 잉크를 더 받는다. 돌아가기 → 스테이지 고르기
@@ -386,6 +387,10 @@ def apply_hit():
     if r['kind'] == 'taunt':
         popups.append(['도발! 나를 쳐라!', av['x'], av['y'] + 120, 1.1, TAUNT_COLOR])
         return
+    if r.get('miss'):   # 노린 칸이 비었다
+        x, y = target_xy(a)
+        popups.append(['빗나갔다!', x, y + 110, 1.0, SOFT])
+        return
     tv = view_of(a['target'])
     if r['kind'] == 'support':
         popups.append([f'+{r["healed"]}  힘 보태기!', tv['x'], tv['y'] + 120, 1.0, (70, 150, 100)])
@@ -500,9 +505,9 @@ def offset(v):
         u = min(1.0, anim['t'] / anim['dur'])
         dy = abs(math.sin(u * math.pi * 2)) * 12
     elif anim and anim['actor'] is v['f'] and anim['kind'] in ('attack', 'enemy'):
-        tv = view_of(anim['target'])
+        tx, ty = target_xy(anim)
         k = math.sin(min(1.0, anim['t'] / anim['dur']) * math.pi) * LUNGE
-        dx, dy = (tv['x'] - v['x']) * k, (tv['y'] - v['y']) * k
+        dx, dy = (tx - v['x']) * k, (ty - v['y']) * k
     if v.get('shake'):
         dx += math.sin(v['shake'] * 60) * 6
     return dx, dy
@@ -603,6 +608,16 @@ def draw_move_spots():
         image('draw', 'spot_on.png' if s == hover_slot else 'spot.png').draw(x, y)
 
 
+def target_xy(a):
+    """행동이 향하는 발 자리: 대상 유닛, 없으면 노린 칸 (공격이 빈칸으로)."""
+    t = a['target']
+    if t is not None:
+        v = view_of(t)
+        return v['x'], v['y']
+    act = a.get('act', a)
+    return spot(battle_state.foe_side(act['actor']), act['cell'])
+
+
 def aim_point(v):
     """화살이 꽂힐 자리: 몸 가운데쯤."""
     if v.get('img'):
@@ -618,10 +633,14 @@ def draw_arrow():
     if u < 0:
         return
     u = min(1.0, u)
-    av, tv = view_of(anim['actor']), view_of(anim['target'])
+    av = view_of(anim['actor'])
     rig = av.get('rig')
     sx, sy, _ = rig.arrow_launch(av['x'], av['y']) if rig else (av['x'] + 30, av['y'] + 60, 0.0)
-    tx, ty = aim_point(tv)
+    if anim['target'] is not None:
+        tx, ty = aim_point(view_of(anim['target']))
+    else:   # 빈칸으로 날아간다
+        tx, ty = target_xy(anim)
+        ty += 60
     x = sx + (tx - sx) * u
     y = sy + (ty - sy) * u + ARROW_ARC * 4 * u * (1 - u)
     heading = math.atan2((ty - sy) + ARROW_ARC * 4 * (1 - 2 * u), tx - sx)
