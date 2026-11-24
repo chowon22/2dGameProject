@@ -393,7 +393,7 @@ def apply_hit():
     popups.append([f'-{r["dmg"]}', tv['x'], tv['y'] + 110, 1.0, (210, 70, 80)])
     if a['act'].get('lured'):
         popups.append(['도발에 끌려왔다!', tv['x'], tv['y'] + 170, 1.0, TAUNT_COLOR])
-    if a['target'].defending:
+    if a['target'].defending or battle_state.taunting(a['target']):
         popups.append(['막았다!', tv['x'], tv['y'] + 140, 1.0, GUARD])
     elif r['mul'] > 1:
         popups.append(['상성이 좋아요!', tv['x'], tv['y'] + 140, 1.0, (220, 140, 40)])

@@ -7,7 +7,8 @@
   · 이동: 붙은 빈칸(앞뒤·위아래 한 칸)으로
   · 수비: 이번 턴 받는 피해 x DEFEND_MUL
   · 공격: 스킬을 골라 적 하나. 근거리는 적 앞줄(0·1·2)만, 원거리는 모든 칸
-    자기에게 쓰는 스킬(self)은 대상 없이 수비 단계에 해낸다 — 탱커 도발: 이번 턴 적의 공격이 모두 탱커에게
+    자기에게 쓰는 스킬(self)은 대상 없이 수비 단계에 해낸다 — 탱커 도발: 이번 턴 적의 공격이 모두 탱커에게,
+    도발한 탱커는 받는 피해 x TAUNT_GUARD
     (도발한 탱커에게 닿지 않는 적, 예를 들어 뒷줄 탱커와 근거리 적은 원래대로 친다)
   · 지원: 서포터만, 아군 하나를 치료 + 이번 턴 공격 힘 보태기
   · 넘기기: 아무것도 안 함
@@ -27,6 +28,7 @@ FRONT = (0, 1, 2)
 POWER_UP = 1.3        # 서포터가 힘을 보탠 공격 배율
 TAUNT = 0.6           # 닿는 탱커가 있으면 적이 탱커를 노릴 확률
 DEFEND_MUL = 0.5      # 수비하면 받는 피해 배율
+TAUNT_GUARD = 0.5     # 도발한 탱커가 받는 피해 배율
 ADVANCE = 0.5         # 뒷줄 근거리 적이 앞 칸이 비었을 때 앞으로 나올 확률
 STEP = {'move': 0, 'defend': 1, 'support': 1, 'attack': 2}   # 해내는 단계 (이동 → 수비·지원·자기 스킬 → 공격)
 KINDS = ('move', 'defend', 'attack', 'support', 'wait')
@@ -296,6 +298,8 @@ class Battle:
             mul *= POWER_UP
         if target.defending:
             mul *= DEFEND_MUL
+        if self.taunting(target):
+            mul *= TAUNT_GUARD
         return max(1, round(attacker.atk * mul))
 
     def attack(self, attacker, target, skill='basic'):

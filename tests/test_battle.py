@@ -228,7 +228,7 @@ class BattleTest(unittest.TestCase):
             if a:
                 b.execute(a)
         self.assertEqual((melee.hp, ranged.hp), (30, 30))         # 공격이 모두 탱커에게
-        self.assertEqual(tank.hp, 90)
+        self.assertEqual(tank.hp, 100 - 2 * round(5 * battle.TAUNT_GUARD))   # 도발 중엔 피해 절반
         b.end_round()
         self.assertFalse(b.taunting(tank))                        # 도발은 그 턴만
 
