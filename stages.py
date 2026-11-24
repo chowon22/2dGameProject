@@ -42,7 +42,7 @@ def monster(mid):
 
 
 def enemies(sid):
-    """[{'mid', 'name', 'image', 'scale', 'slot', 'hp', 'atk', 'element', 'strength', 'drop', 'power'}]."""
+    """[{'mid', 'name', 'image', 'scale', 'slot', 'hp', 'atk', 'speed', 'reach', 'element', 'strength', 'drop', 'power'}]."""
     st = stage(sid)
     if not st:
         return []
@@ -52,7 +52,8 @@ def enemies(sid):
         m = monster(mid)
         hp, atk = round(m['hp'] * level), round(m['atk'] * level, 1)
         out.append({'mid': mid, 'name': m['name'], 'image': tuple(m['image']), 'scale': m.get('scale', 1.0),
-                    'slot': slot, 'hp': hp, 'atk': atk, 'buff': 0, 'element': m.get('element'), 'strength': 0.5,
+                    'slot': slot, 'hp': hp, 'atk': atk, 'buff': 0, 'speed': m.get('speed', 5),
+                    'reach': m.get('reach', 'near'), 'element': m.get('element'), 'strength': 0.5,
                     'drop': dict(m.get('drop', {})), 'power': stats.power(hp, atk), 'role': 'monster'})
     return out
 

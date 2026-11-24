@@ -5,6 +5,7 @@
   (탱커는 체력, 근딜·원딜은 공격력, 서포터는 버프량이 높다)
 - 색을 칠하면 원소가 생긴다: 가장 많이 칠한 색 (빨강 불, 초록 풀, 파랑 물). 많이 칠할수록 상성이 세게 먹힌다
 - 체형: 작은 체형은 날렵하게(공격 조금 ↑, 체력 ↓), 큰 체형은 튼튼하게(체력 ↑, 공격 조금 ↓)
+- 스피드: 역할마다 정해진 값 + 체형 (작은 체형 빠르게, 큰 체형 느리게). 같은 단계 행동은 빠른 유닛이 먼저
 - 전투력(power) = 한눈에 비교하는 값 (체력 + 공격력·버프량 가중 합)
 수치는 PRD 미정 사항이라 여기 상수로 모아 두고 나중에 맞춘다.
 """
@@ -17,6 +18,8 @@ STANDARD = {   # 역할마다 100% 능력치 (체력, 공격력, 버프량) = �
 }
 BASE = STANDARD               # (예전 이름)
 INK_PER_PERCENT = 1           # 검정 잉크 이만큼 = 능력치 1%
+SPEED = {'tank': 3, 'melee': 6, 'ranged': 7, 'support': 5}
+BODY_SPEED = {'small': 2, 'medium': 0, 'large': -2}
 BODY_MUL = {'small': (0.85, 1.1), 'medium': (1.0, 1.0), 'large': (1.2, 0.92)}   # (체력, 공격력)
 ELEMENT_MIN_SHARE = 0.08      # 색이 칠한 픽셀의 이만큼은 넘어야 원소가 생긴다
 ELEMENT_FULL = 2000           # 색을 이만큼 칠하면 상성 세기 최대
@@ -27,7 +30,7 @@ def power(hp, atk, buff=0):
 
 
 def unit_stats(unit):
-    """그린 유닛 → {'role', 'hp', 'atk', 'buff', 'element', 'strength', 'power'}."""
+    """그린 유닛 → {'role', 'hp', 'atk', 'buff', 'speed', 'element', 'strength', 'power'}."""
     role = unit.get('frame') if unit.get('frame') in BASE else 'melee'
     counts = unit.get('counts', {})
     black = counts.get('black', 0)
@@ -43,7 +46,8 @@ def unit_stats(unit):
         element = ELEMENT_OF[best]
         strength = min(1.0, colors[best] / ELEMENT_FULL)
     hp, atk, buff = max(1, round(hp)), round(atk, 1), round(buff, 1)   # 체력은 적어도 1
-    return {'role': role, 'hp': hp, 'atk': atk, 'buff': buff, 'element': element, 'strength': strength,
+    speed = SPEED[role] + BODY_SPEED.get(unit.get('body', 'medium'), 0)
+    return {'role': role, 'hp': hp, 'atk': atk, 'buff': buff, 'speed': speed, 'element': element, 'strength': strength,
             'power': power(hp, atk, buff)}
 
 
