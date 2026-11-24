@@ -3,7 +3,7 @@
 - world_<n> / world_<n>_hover / world_<n>_locked: 월드 카드 (큰 번호 + 이름)
 - stage / stage_hover / stage_clear / stage_locked / stage_boss (+ _hover): 스테이지 동그라미 (번호는 실행 중에 쓴다)
 - result: 승리·패배 쪽지
-- button_start / back / skip / flee / return / heal / heal_all (+ _hover)
+- button_start / back / skip / flee / return / heal / heal_all / move / defend / attack / support / skill / undo (+ _hover)
 
 실행: python tools/gen_world.py
 """
@@ -89,6 +89,12 @@ BUTTONS = (
     ('return', '돌아가기', 'sky', (200, 80), 32),
     ('heal', '치료하기', 'mint', (180, 72), 30),
     ('heal_all', '전체 치료하기', 'sky', (200, 72), 26),
+    ('move', '이동', 'sky', (150, 68), 30),
+    ('defend', '수비', 'lavender', (150, 68), 30),
+    ('attack', '공격', 'pink', (150, 68), 30),
+    ('support', '지원', 'mint', (150, 68), 30),
+    ('skill', '', 'peach', (170, 64), 26),          # 스킬 이름은 실행 중에 쓴다
+    ('undo', '되돌리기', 'lemon', (170, 68), 28),
 )
 
 
