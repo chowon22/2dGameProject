@@ -46,7 +46,8 @@ def bbox(rgba):
 
 
 def pieces(unit, gears):
-    """무기마다 {'img': 잘라 낸 RGBA, 'center': 손에 쥐었을 때 가운데(사람 종이 좌표), 'to': 쥔 점, 'angle'}.
+    """무기마다 {'img': 잘라 낸 RGBA, 'center': 손에 쥐었을 때 가운데(사람 종이 좌표), 'to': 쥔 점, 'angle',
+    'group': 몇 번째 무기 종이인지 (원딜은 0 활, 1 화살)}.
     빈 무기 종이는 뺀다."""
     fid, body = frame_of(unit)
     if fid is None:
@@ -58,7 +59,7 @@ def pieces(unit, gears):
             continue
         c = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
         out.append({'img': rgba[b[1]:b[3], b[0]:b[2]], 'center': frames.held(fid, i, c, body),
-                    'to': g['to'], 'angle': g['angle']})
+                    'to': g['to'], 'angle': g['angle'], 'group': i})
     return out
 
 

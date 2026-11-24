@@ -2,6 +2,7 @@
 
 - 왼쪽에 내 유닛(놓은 자리 그대로, 틀에 맞춰 숨쉬는 그림), 오른쪽에 그 스테이지 몬스터
 - 내 차례: 앞줄부터 아군이 하나씩 (발밑이 노랗게) — 적을 누르면 달려가 휘둘러 색을 흡수(피해).
+  원딜은 달려가지 않고 제자리에서 시위를 당겨 화살을 쏜다 (화살이 닿는 순간 피해)
   서포터는 아군을 누르면 치료 + 다음 공격 힘 보태기, 적을 누르면 약하게 공격. 넘기기로 건너뛸 수 있다
 - 적 차례: 적이 하나씩 아군을 공격 (탱커가 공격을 끌어온다)
 - 체력바 대신 그림이 흐려진다 (PRD 1.4: 그림이 곧 체력): 맞으면 바로 반투명, 체력이 줄수록 더 흐리게. 발밑에 네모 체력바
@@ -37,6 +38,9 @@ LANE_SKEW = (64, 0, -64)                   # 먼 줄은 오른쪽으로 (체력 
 UNIT_SCALE = 0.3
 MONSTER_SCALE = 0.72
 ACT_TIME, HIT_AT = 0.62, 0.32              # 공격 한 번 걸리는 시간, 맞는 순간
+SHOOT_TIME = 0.95                          # 원딜 쏘기 한 번 걸리는 시간
+SHOOT_HIT = 0.7                            # 화살이 닿는 때 (SHOOT_TIME 비율, 놓는 때는 unit_rig.SHOOT_RELEASE)
+ARROW_ARC = 36                             # 화살이 날아가며 솟는 높이
 LUNGE = 0.42                               # 상대 쪽으로 다가가는 정도
 FADE_IN = 0.3
 HURT_MIN = stats.HURT_MIN                  # 쓰러질 때 여기서부터 사라진다
@@ -169,7 +173,8 @@ def skip():
 
 def start(kind, actor, target):
     global anim
-    anim = {'kind': kind, 'actor': actor, 'target': target, 't': 0.0, 'done': False}
+    dur, hit = (SHOOT_TIME, SHOOT_TIME * SHOOT_HIT) if kind == 'shoot' else (ACT_TIME, HIT_AT)
+    anim = {'kind': kind, 'actor': actor, 'target': target, 't': 0.0, 'done': False, 'dur': dur, 'hit': hit}
 
 
 def click(mx, my):
@@ -186,7 +191,7 @@ def click(mx, my):
         return
     f = v['f']
     if f.side == 'enemy':
-        start('attack', actor, f)
+        start('shoot' if actor.role == 'ranged' else 'attack', actor, f)
     elif actor.role == 'support':
         start('support', actor, f)
 
@@ -199,7 +204,7 @@ def apply_hit():
         healed = battle_state.support(a['actor'], a['target'])
         popups.append([f'+{healed}  힘 보태기!', tv['x'], tv['y'] + 120, 1.0, (70, 150, 100)])
         return
-    if a['kind'] == 'attack':
+    if a['kind'] in ('attack', 'shoot'):
         dmg, mul = battle_state.attack(a['actor'], a['target'])
     else:
         dmg, mul = battle_state.enemy_hit(a['actor'], a['target'])
@@ -290,10 +295,10 @@ def update():
     popups = [p for p in popups if p[3] > 0]
     if anim:
         anim['t'] += dt
-        if anim['t'] >= HIT_AT and not anim['done']:
+        if anim['t'] >= anim['hit'] and not anim['done']:
             anim['done'] = True
             apply_hit()
-        if anim['t'] >= ACT_TIME:
+        if anim['t'] >= anim['dur']:
             anim = None
             after_action()
 
@@ -309,9 +314,9 @@ def draw_background():
 def offset(v):
     """행동 연출 중인 전투원: 상대 쪽으로 다가갔다 돌아오기 / 맞으면 흔들림."""
     dx = dy = 0.0
-    if anim and anim['actor'] is v['f'] and anim['kind'] != 'support':
+    if anim and anim['actor'] is v['f'] and anim['kind'] in ('attack', 'enemy'):
         tv = view_of(anim['target'])
-        k = math.sin(min(1.0, anim['t'] / ACT_TIME) * math.pi) * LUNGE
+        k = math.sin(min(1.0, anim['t'] / anim['dur']) * math.pi) * LUNGE
         dx, dy = (tv['x'] - v['x']) * k, (tv['y'] - v['y']) * k
     if v.get('shake'):
         dx += math.sin(v['shake'] * 60) * 6
@@ -363,8 +368,8 @@ def draw_fighter(v):
         image('draw', 'spot_on.png').draw(x, y)
     if 'rig' in v:
         if v['rig']:
-            if anim and anim['actor'] is f and anim['kind'] == 'attack':
-                v['rig'].draw(x, y, 'attack', anim['t'] / ACT_TIME, a)
+            if anim and anim['actor'] is f and anim['kind'] in ('attack', 'shoot'):
+                v['rig'].draw(x, y, anim['kind'], anim['t'] / anim['dur'], a)
             else:
                 v['rig'].draw(x, y, 'idle', t * 2 + f.slot, a)
     else:
@@ -382,6 +387,35 @@ def draw_fighter(v):
             text.draw(elem, x + HP_BAR_W / 2 + 8, y - 18, 18, INK, 'l')
     if f is actor:
         text.draw('▼', x, y + 128 + 4 * math.sin(t * 5), 24, (214, 160, 52), 'c')
+
+
+def aim_point(v):
+    """화살이 꽂힐 자리: 몸 가운데쯤."""
+    if v.get('img'):
+        return v['x'], v['y'] + v['img'].h * v['k'] * 0.45
+    return v['x'], v['y'] + 60
+
+
+def draw_arrow():
+    """원딜이 놓은 화살: 활 자리에서 적에게 살짝 솟았다가 꽂힌다."""
+    if not anim or anim['kind'] != 'shoot' or anim['done']:
+        return
+    u = (anim['t'] / anim['dur'] - unit_rig.SHOOT_RELEASE) / (SHOOT_HIT - unit_rig.SHOOT_RELEASE)
+    if u < 0:
+        return
+    u = min(1.0, u)
+    av, tv = view_of(anim['actor']), view_of(anim['target'])
+    rig = av.get('rig')
+    sx, sy, _ = rig.arrow_launch(av['x'], av['y']) if rig else (av['x'] + 30, av['y'] + 60, 0.0)
+    tx, ty = aim_point(tv)
+    x = sx + (tx - sx) * u
+    y = sy + (ty - sy) * u + ARROW_ARC * 4 * u * (1 - u)
+    heading = math.atan2((ty - sy) + ARROW_ARC * 4 * (1 - 2 * u), tx - sx)
+    piece = rig.arrow() if rig else None
+    if piece:
+        piece['tex'].composite_draw(piece['angle'] + heading, '', round(x), round(y), piece['tex'].w, piece['tex'].h)
+    else:   # 화살을 안 그렸으면 잉크 방울이 날아간다
+        image('common', 'ink_drop_blue.png').draw(x, y, 24, 24)
 
 
 def draw_hud():
@@ -427,6 +461,7 @@ def draw():
     draw_background()
     for v in sorted(views, key=lambda v: -v['y']):   # 먼 줄(위)부터
         draw_fighter(v)
+    draw_arrow()
     for msg, x, y, left, col in popups:
         text.draw(msg, x, y, 30, col, 'c', alpha=min(1.0, left * 2))
     draw_hud()

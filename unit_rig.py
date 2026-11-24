@@ -2,6 +2,8 @@
 
 사람 그림은 몸통 / 왼다리 / 오른다리 / 왼팔 / 오른팔로 나누고(unit_art.split_person) 다리는 엉덩이, 팔은 어깨를 축으로 돈다.
 무기 종이 그림은 쥐는 점(pivot)이 손 자리(to)에 오게 옮기고(화살은 눕혀 활시위에), 오른팔에 붙어 함께 흔들린다.
+원딜 쏘기('shoot'): 활을 들고 시위를 당기면 화살이 뒤로 끌려오고, SHOOT_RELEASE 에 놓으면 손에서 화살이 사라진다
+(날아가는 화살은 battle_mode 가 arrow_launch() 자리에서부터 그린다). 끝 무렵 새 화살을 다시 메긴다.
 open_canvas() 뒤에만 쓸 수 있다.
 """
 import math
@@ -17,6 +19,15 @@ from live_image import LiveImage
 
 _cache = {}
 DRAW_ORDER = ('leg_l', 'leg_r', 'arm_l', 'body', 'arm_r')   # 뒤에 그린 것이 앞
+SHOOT_RELEASE = 0.45                                        # 쏘기 연출에서 시위를 놓는 때 (0~1)
+RELOAD_AT = 0.85                                            # 새 화살을 다시 메기는 때
+DRAW_BACK = 34                                              # 시위를 당길 때 화살이 뒤로 끌려오는 거리 (종이 px)
+ARROW_GROUP = 1                                             # 원딜 무기 종이 중 화살
+
+
+def _smooth(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
 
 
 def _rot(vx, vy, a):
@@ -70,13 +81,59 @@ class Rig:
             return ({'leg_l': 0.1 * up[0], 'leg_r': -0.1 * up[1], 'arm_l': -0.28 * s, 'arm_r': 0.28 * s,
                      'weapon': 0.1 * math.sin(phase + 0.6)},
                     {'leg_l': 9 * up[0], 'leg_r': 9 * up[1]}, abs(s) * 4)
+        if kind == 'shoot':    # 활을 들어 시위를 당겼다가 놓고, 잠깐 그대로 있다가 내리기
+            p = min(1.0, max(0.0, phase))
+            k = _smooth(p / SHOOT_RELEASE) if p < SHOOT_RELEASE else 1 - _smooth((p - 0.75) / 0.25)
+            snap = max(0.0, 1 - (p - SHOOT_RELEASE) / 0.12) if p >= SHOOT_RELEASE else 0.0   # 놓는 순간 활이 튄다
+            return ({'arm_r': 0.16 * k, 'arm_l': 0.4 * k, 'weapon': 0.08 * snap * math.sin(p * 90)},
+                    {}, 1.0 * k)
         if kind == 'attack':   # 팔을 들었다가 앞으로 크게 휘두르기
             k = math.sin(min(1.0, max(0.0, phase)) * math.pi)
             return ({'arm_r': -1.1 * k, 'arm_l': 0.25 * k, 'weapon': -0.3 * k}, {'leg_l': 4 * k}, 2 * k)
         return {'arm_l': 0.04 * s, 'arm_r': -0.04 * s, 'weapon': 0.05 * s}, {}, 1.5 * (s + 1)   # idle: 숨쉬기
 
+    @staticmethod
+    def arrow_pull(kind, phase):
+        """(화살이 뒤로 끌려온 거리, 손에 화살이 보이는지)."""
+        if kind != 'shoot':
+            return 0.0, True
+        if phase < SHOOT_RELEASE:
+            return DRAW_BACK * _smooth(phase / SHOOT_RELEASE), True
+        return 0.0, phase >= RELOAD_AT
+
+    def is_arrow(self, p):
+        return self.frame == 'ranged' and p['group'] == ARROW_GROUP
+
+    def arrow(self):
+        """원딜 화살 무기 조각 (안 그렸으면 None)."""
+        return next((p for p in self.weapons if self.is_arrow(p)), None)
+
+    def _place(self, p, foot_x, foot_y, arm, sway, shift=0.0):
+        """무기 조각의 화면 가운데와 각도. shift: 종이 x 로 뒤로 끌기 (시위 당기기)."""
+        cx, cy = self.to_screen((p['center'][0] - shift, p['center'][1]), foot_x, foot_y)
+        tx, ty = self.to_screen((p['to'][0] - shift, p['to'][1]), foot_x, foot_y)
+        if self.shoulder and arm:   # 오른팔과 함께 어깨를 축으로
+            sx, sy = self.to_screen(self.shoulder, foot_x, foot_y)
+            dx, dy = _rot(cx - sx, cy - sy, arm)
+            cx, cy = sx + dx, sy + dy
+            dx, dy = _rot(tx - sx, ty - sy, arm)
+            tx, ty = sx + dx, sy + dy
+        dx, dy = _rot(cx - tx, cy - ty, sway)   # 쥔 점을 축으로 조금 더 흔들기
+        return tx + dx, ty + dy, p['angle'] + arm + sway
+
+    def arrow_launch(self, foot_x, foot_y):
+        """시위를 놓는 순간 화살 자리: (화면 x, y, 날아가는 방향 라디안) — 화살을 안 그렸으면 활 자리."""
+        angles, _, bob = self.pose('shoot', SHOOT_RELEASE - 1e-6)
+        arm, sway = angles.get('arm_r', 0.0), angles.get('weapon', 0.0)
+        p = self.arrow() or next(iter(self.weapons), None)
+        if p is None:
+            return foot_x + 40 * self.k, foot_y + self.h * 0.5, 0.0
+        x, y, _ = self._place(p, foot_x, foot_y + bob, arm, sway, DRAW_BACK)
+        return x, y, arm + sway
+
     def draw(self, foot_x, foot_y, kind='walk', phase=0.0, alpha=1.0):
         angles, lifts, bob = self.pose(kind, phase)
+        pull, arrow_shown = self.arrow_pull(kind, phase)
         foot_y += bob
         for limb in self.limbs:
             a = angles.get(limb['name'], 0.0)
@@ -89,17 +146,14 @@ class Rig:
             _draw(limb['tex'], cx, cy, a, alpha)
         arm = angles.get('arm_r', 0.0)
         sway = angles.get('weapon', 0.0)
-        sx, sy = self.to_screen(self.shoulder, foot_x, foot_y) if self.shoulder else (0, 0)
         for p in self.weapons:
-            cx, cy = self.to_screen(p['center'], foot_x, foot_y)
-            tx, ty = self.to_screen(p['to'], foot_x, foot_y)
-            if self.shoulder and arm:   # 오른팔과 함께 어깨를 축으로
-                dx, dy = _rot(cx - sx, cy - sy, arm)
-                cx, cy = sx + dx, sy + dy
-                dx, dy = _rot(tx - sx, ty - sy, arm)
-                tx, ty = sx + dx, sy + dy
-            dx, dy = _rot(cx - tx, cy - ty, sway)   # 쥔 점을 축으로 조금 더 흔들기
-            _draw(p['tex'], tx + dx, ty + dy, p['angle'] + arm + sway, alpha)
+            shift = 0.0
+            if self.is_arrow(p):
+                if not arrow_shown:
+                    continue
+                shift = pull
+            x, y, a = self._place(p, foot_x, foot_y, arm, sway, shift)
+            _draw(p['tex'], x, y, a, alpha)
 
 
 def _image(rgba, k):
