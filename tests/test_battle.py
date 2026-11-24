@@ -217,8 +217,11 @@ class BattleTest(unittest.TestCase):
         tank, melee, ranged = b.allies
         self.assertIn('taunt', tank.skills)
         self.assertNotIn('taunt', melee.skills)
-        self.assertFalse(b.plan(tank, 'attack', b.enemies[0], 'taunt'))   # 도발은 대상 없이
-        self.assertTrue(b.plan(tank, 'attack', None, 'taunt'))
+        self.assertIn('skill', b.kinds(tank))
+        self.assertNotIn('skill', b.kinds(melee))                 # 스킬이 없으면 스킬 행동도 없다
+        self.assertFalse(b.plan(tank, 'attack', None, 'taunt'))   # 도발은 공격이 아니라 스킬
+        self.assertFalse(b.plan(tank, 'skill', b.enemies[0], 'taunt'))   # 도발은 대상 없이
+        self.assertTrue(b.plan(tank, 'skill', None, 'taunt'))
         b.plan(melee, 'wait')
         b.plan(ranged, 'wait')
         q = b.queue()

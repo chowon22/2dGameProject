@@ -3,7 +3,8 @@
 
 - 왼쪽에 내 유닛(놓은 자리 그대로, 틀에 맞춰 숨쉬는 그림), 오른쪽에 그 스테이지 몬스터. 편마다 앞줄 3칸 + 뒷줄 3칸
 - 고르기: 앞줄부터 아군마다 (발밑이 노랗게 ▼) 위쪽 행동 줄에서 고른다
-  · 이동 → 밝혀진 붙은 빈칸을 누른다 / 수비 → 바로 / 공격 → (스킬이 여럿이면 스킬) → 칠 적 (근거리는 앞줄만)
+  · 이동 → 밝혀진 붙은 빈칸을 누른다 / 수비 → 바로 / 공격(평타) → 칠 적 (근거리는 앞줄만)
+  · 스킬 → 스킬 이름 줄에서 고르기 → (적에게 쓰는 스킬이면) 칠 적. 자기에게 쓰는 스킬(도발)은 바로
   · 지원(서포터) → 도울 아군 / 넘기기. 행동 버튼 없이 적을 바로 눌러도 공격 (서포터는 아군을 눌러 지원)
   · 되돌리기: 앞 아군의 고르기를 다시. 오른쪽 클릭·Esc: 고르던 것 취소
   고른 행동은 아군 머리 위에 적힌다
@@ -48,13 +49,13 @@ ARROW_ARC = 36                             # 화살이 날아가며 솟는 높�
 MOVE_TIME = 0.42                           # 한 칸 옮겨 가는 시간
 MOVE_HOP = 16                              # 옮겨 갈 때 깡충 뛰는 높이
 DEFEND_TIME = 0.4                          # 수비 자세 잡는 시간
-ACTIONS = ('move', 'defend', 'attack', 'support')   # 위쪽 행동 줄 (넘기기·되돌리기는 아래)
+ACTIONS = ('move', 'defend', 'attack', 'skill', 'support')   # 위쪽 행동 줄 (넘기기·되돌리기는 아래)
 ACTION_Y, ACTION_GAP = 600, 164            # 행동 줄 y, 버튼 사이
 SKILL_Y, SKILL_GAP = 528, 184              # 스킬 고르기 줄
 GUARD = (110, 120, 200)                    # 수비 글씨 색
 TAUNT_TIME = 0.55                          # 도발: 방패를 들고 콩콩 뛰는 시간
 TAUNT_COLOR = (214, 100, 70)
-PLAN_WORDS = {'move': '이동', 'defend': '수비', 'attack': '공격', 'support': '지원', 'wait': '넘기기'}
+PLAN_WORDS = {'move': '이동', 'defend': '수비', 'attack': '공격', 'skill': '스킬', 'support': '지원', 'wait': '넘기기'}
 LUNGE = 0.42                               # 상대 쪽으로 다가가는 정도
 FADE_IN = 0.3
 HURT_MIN = stats.HURT_MIN                  # 쓰러질 때 여기서부터 사라진다
@@ -69,7 +70,7 @@ views = []                                 # 화면에 그릴 전투원: {'f', '
 anim = None                                # 진행 중인 행동 연출
 queue = []                                 # 이번 턴 남은 행동 (battle.queue)
 mode = None                                # 고르는 중: None / 'move' / 'skill' / 'attack' / 'support'
-skill = 'basic'                            # 공격에 쓸 스킬
+skill = 'basic'                            # 'attack' 모드에서 쓸 것: 'basic' 이면 공격(평타), 아니면 그 스킬
 popups = []                                # [글씨, x, y, 남은 시간, 색]
 action_buttons = {}
 skill_buttons = []
@@ -220,19 +221,17 @@ def choose(kind):
     if kind == 'defend':
         commit(f, 'defend')
     elif kind == 'attack':
-        if len(f.skills) > 1:   # 스킬이 여럿이면 먼저 스킬 고르기
-            mode = 'skill'
-            x0 = W / 2 - (len(f.skills) - 1) * SKILL_GAP / 2
-            skill_buttons = []
-            for i, s in enumerate(f.skills):
-                if not battle_state.usable(f, s):
-                    continue
-                b = Button(x0 + i * SKILL_GAP, SKILL_Y, 'button_skill.png', 'button_skill_hover.png',
-                           (lambda s=s: pick_skill(s)), i * 0.3, 'world')
-                b.skill = s
-                skill_buttons.append(b)
-        else:
-            pick_skill(f.skills[0])
+        pick_skill('basic')
+    elif kind == 'skill':   # 쓸 수 있는 스킬 이름 줄
+        mode = 'skill'
+        usable = [s for s in f.skills if battle_state.usable(f, s)]
+        x0 = W / 2 - (len(usable) - 1) * SKILL_GAP / 2
+        skill_buttons = []
+        for i, s in enumerate(usable):
+            b = Button(x0 + i * SKILL_GAP, SKILL_Y, 'button_skill_blank.png', 'button_skill_blank_hover.png',
+                       (lambda s=s: pick_skill(s)), i * 0.3, 'world')
+            b.skill = s
+            skill_buttons.append(b)
     else:
         mode = kind
 
@@ -240,8 +239,8 @@ def choose(kind):
 def pick_skill(s):
     global mode, skill
     f = battle_state.planner() if planning() else None
-    if f and battle_state.self_skill(s):   # 자기에게 쓰는 스킬 (도발): 대상 없이 바로
-        commit(f, 'attack', None, s)
+    if f and s != 'basic' and battle_state.self_skill(s):   # 자기에게 쓰는 스킬 (도발): 대상 없이 바로
+        commit(f, 'skill', None, s)
         return
     skill, mode = s, 'attack'
 
@@ -293,7 +292,7 @@ def valid_pick(f, v):
         return False
     g = v['f']
     if g.side != f.side and mode in ('attack', None):
-        return battle_state.can_hit(f, g, skill if mode == 'attack' else f.skills[0])
+        return battle_state.can_hit(f, g, skill if mode == 'attack' else 'basic')
     if g.side == f.side and mode in ('support', None):
         return f.role == 'support' and g.alive
     return False
@@ -322,9 +321,9 @@ def click(mx, my):
         return
     g = v['f']
     if g.side != f.side and mode in ('attack', None):
-        sk = skill if mode == 'attack' else f.skills[0]
+        sk = skill if mode == 'attack' else 'basic'   # 버튼 없이 적을 누르면 공격(평타)
         if battle_state.can_hit(f, g, sk):
-            commit(f, 'attack', g, sk)
+            commit(f, 'attack' if sk == 'basic' else 'skill', g, sk)
         else:
             popups.append(['근거리는 앞줄만 칠 수 있어요', v['x'], v['y'] + 140, 1.2, SOFT])
     elif g.side == f.side and f.role == 'support' and mode in ('support', None):
@@ -355,13 +354,15 @@ def next_action():
 def start(a):
     global anim
     f, kind = a['actor'], a['kind']
-    if kind == 'attack' and battle_state.self_skill(a['skill']):
+    if kind == 'skill' and battle_state.self_skill(a['skill']):
         kind = a['skill']                   # 'taunt'
-    elif kind == 'attack':
+    elif kind in ('attack', 'skill'):   # 적에게 쓰는 스킬도 공격과 같은 연출
         if f.side == 'enemy':
             kind = 'enemy'
         elif f.role == 'ranged':
             kind = 'shoot'
+        else:
+            kind = 'attack'
     dur, hit = {'shoot': (SHOOT_TIME, SHOOT_TIME * SHOOT_HIT), 'move': (MOVE_TIME, 0.0),
                 'defend': (DEFEND_TIME, 0.0), 'taunt': (TAUNT_TIME, 0.0)}.get(kind, (ACT_TIME, HIT_AT))
     anim = {'kind': kind, 'act': a, 'actor': f, 'target': a['target'], 't': 0.0, 'done': False,
@@ -588,7 +589,7 @@ def plan_text(p):
         if tgt // 3 != f.slot // 3:
             return '이동: 뒤로' if tgt >= 3 else '이동: 앞으로'
         return '이동: 위로' if tgt < f.slot else '이동: 아래로'
-    if p['kind'] == 'attack':
+    if p['kind'] == 'skill':
         return battle.SKILLS[p['skill']]['name']
     return word
 
@@ -645,7 +646,7 @@ def draw_hud():
                'support': f'{name}: 누구를 도울까요?'}.get(mode, f'{name}: 무엇을 할까요?')
     elif battle_state.phase == 'run' and anim:
         act = anim['act']
-        word = battle.SKILLS[act['skill']]['name'] if act['kind'] == 'attack' else PLAN_WORDS.get(act['kind'], '')
+        word = battle.SKILLS[act['skill']]['name'] if act['kind'] == 'skill' else PLAN_WORDS.get(act['kind'], '')
         msg = f'{label(view_of(anim["actor"]))} {word}!'
     else:
         msg = ''

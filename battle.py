@@ -6,7 +6,8 @@
 - 고르기: 살아 있는 아군마다 이번 턴 행동을 하나씩 고른다 (plan). 다 고르면 적도 고른다 (plan_enemies)
   · 이동: 붙은 빈칸(앞뒤·위아래 한 칸)으로
   · 수비: 이번 턴 받는 피해 x DEFEND_MUL
-  · 공격: 스킬을 골라 적 하나. 근거리는 적 앞줄(0·1·2)만, 원거리는 모든 칸
+  · 공격: 평타로 적 하나. 근거리는 적 앞줄(0·1·2)만, 원거리는 모든 칸
+  · 스킬: 역할마다 가진 스킬(ROLE_SKILLS) 중 하나. 적에게 쓰는 스킬은 공격처럼 공격 단계에,
     자기에게 쓰는 스킬(self)은 대상 없이 수비 단계에 해낸다 — 탱커 도발: 이번 턴 적의 공격이 모두 탱커에게,
     도발한 탱커는 받는 피해 x TAUNT_GUARD
     (도발한 탱커에게 닿지 않는 적, 예를 들어 뒷줄 탱커와 근거리 적은 원래대로 친다)
@@ -30,16 +31,16 @@ TAUNT = 0.6           # 닿는 탱커가 있으면 적이 탱커를 노릴 확�
 DEFEND_MUL = 0.5      # 수비하면 받는 피해 배율
 TAUNT_GUARD = 0.5     # 도발한 탱커가 받는 피해 배율
 ADVANCE = 0.5         # 뒷줄 근거리 적이 앞 칸이 비었을 때 앞으로 나올 확률
-STEP = {'move': 0, 'defend': 1, 'support': 1, 'attack': 2}   # 해내는 단계 (이동 → 수비·지원·자기 스킬 → 공격)
-KINDS = ('move', 'defend', 'attack', 'support', 'wait')
+STEP = {'move': 0, 'defend': 1, 'support': 1, 'attack': 2, 'skill': 2}   # 해내는 단계 (이동 → 수비·지원·자기 스킬 → 공격·스킬)
+KINDS = ('move', 'defend', 'attack', 'skill', 'support', 'wait')
 
-# 스킬: 공격 행동에서 고른다. reach None = 쓰는 유닛의 사거리 ('near' 앞줄만 / 'far' 모든 칸)
+# 'basic' 은 공격(평타), 나머지는 스킬 행동에서 고른다. reach None = 쓰는 유닛의 사거리 ('near' 앞줄만 / 'far' 모든 칸)
 # self True = 자기에게 쓰는 스킬 (대상 없음, 수비 단계)
 SKILLS = {
     'basic': {'name': '평타', 'power': 1.0, 'reach': None},
     'taunt': {'name': '도발', 'self': True},
 }
-ROLE_SKILLS = {'tank': ['basic', 'taunt']}   # 역할마다 쓸 수 있는 스킬 (없으면 평타만)
+ROLE_SKILLS = {'tank': ['taunt']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
 
 def neighbors(slot):
@@ -68,7 +69,7 @@ class Fighter:
         self.buff = st.get('buff', 0)
         self.speed = st.get('speed', 5)
         self.reach = reach_of(st)
-        self.skills = list(st.get('skills') or ROLE_SKILLS.get(self.role, ['basic']))
+        self.skills = list(st.get('skills') or ROLE_SKILLS.get(self.role, []))   # 스킬 (평타 빼고)
         self.element = st.get('element')
         self.strength = st.get('strength', 0.5)
         self.boost = False
@@ -156,8 +157,10 @@ class Battle:
         if self.move_slots(f):
             out.append('move')
         out.append('defend')
-        if any(self.usable(f, s) for s in f.skills):
+        if self.targets(f):
             out.append('attack')
+        if any(self.usable(f, s) for s in f.skills):
+            out.append('skill')
         if f.role == 'support':
             out.append('support')
         out.append('wait')
@@ -169,6 +172,8 @@ class Battle:
         if kind == 'move':
             return target in self.move_slots(f)
         if kind == 'attack':
+            return skill == 'basic' and self.can_hit(f, target)
+        if kind == 'skill':
             if skill not in f.skills:
                 return False
             return target is None if self.self_skill(skill) else self.can_hit(f, target, skill)
@@ -222,7 +227,7 @@ class Battle:
 
     # ------------------------------------------------------------ 해내기
     def step(self, a):
-        if a['kind'] == 'attack' and self.self_skill(a['skill']):
+        if a['kind'] == 'skill' and self.self_skill(a['skill']):
             return STEP['defend']
         return STEP[a['kind']]
 
@@ -251,9 +256,9 @@ class Battle:
             if not a['target'] or not a['target'].alive:
                 return None, None
             return a, None
-        if kind == 'attack' and self.self_skill(a['skill']):
+        if kind == 'skill' and self.self_skill(a['skill']):
             return a, None
-        if kind == 'attack':
+        if kind in ('attack', 'skill'):
             lure = self.taunters.get(self.foe_side(f))
             if lure is not None and lure is not a['target'] and self.can_hit(f, lure, a['skill']):
                 return dict(a, target=lure, lured=True), None    # 도발에 끌려간다
@@ -276,12 +281,12 @@ class Battle:
             return {'kind': kind}
         if kind == 'support':
             return {'kind': kind, 'healed': self.support(f, t)}
-        if self.self_skill(a['skill']):
+        if kind == 'skill' and self.self_skill(a['skill']):
             if a['skill'] == 'taunt':
                 self.taunters[f.side] = f
             return {'kind': a['skill']}
         dmg, mul = self.attack(f, t, a['skill'])
-        return {'kind': kind, 'dmg': dmg, 'mul': mul, 'target': t, 'killed': not t.alive}
+        return {'kind': 'attack', 'dmg': dmg, 'mul': mul, 'target': t, 'killed': not t.alive}
 
     def end_round(self):
         for f in self.allies + self.enemies:
