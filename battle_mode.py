@@ -52,6 +52,8 @@ ACTIONS = ('move', 'defend', 'attack', 'support')   # 위쪽 행동 줄 (넘기�
 ACTION_Y, ACTION_GAP = 600, 164            # 행동 줄 y, 버튼 사이
 SKILL_Y, SKILL_GAP = 528, 184              # 스킬 고르기 줄
 GUARD = (110, 120, 200)                    # 수비 글씨 색
+TAUNT_TIME = 0.55                          # 도발: 방패를 들고 콩콩 뛰는 시간
+TAUNT_COLOR = (214, 100, 70)
 PLAN_WORDS = {'move': '이동', 'defend': '수비', 'attack': '공격', 'support': '지원', 'wait': '넘기기'}
 LUNGE = 0.42                               # 상대 쪽으로 다가가는 정도
 FADE_IN = 0.3
@@ -223,6 +225,8 @@ def choose(kind):
             x0 = W / 2 - (len(f.skills) - 1) * SKILL_GAP / 2
             skill_buttons = []
             for i, s in enumerate(f.skills):
+                if not battle_state.usable(f, s):
+                    continue
                 b = Button(x0 + i * SKILL_GAP, SKILL_Y, 'button_skill.png', 'button_skill_hover.png',
                            (lambda s=s: pick_skill(s)), i * 0.3, 'world')
                 b.skill = s
@@ -235,6 +239,10 @@ def choose(kind):
 
 def pick_skill(s):
     global mode, skill
+    f = battle_state.planner() if planning() else None
+    if f and battle_state.self_skill(s):   # 자기에게 쓰는 스킬 (도발): 대상 없이 바로
+        commit(f, 'attack', None, s)
+        return
     skill, mode = s, 'attack'
 
 
@@ -347,13 +355,15 @@ def next_action():
 def start(a):
     global anim
     f, kind = a['actor'], a['kind']
-    if kind == 'attack':
+    if kind == 'attack' and battle_state.self_skill(a['skill']):
+        kind = a['skill']                   # 'taunt'
+    elif kind == 'attack':
         if f.side == 'enemy':
             kind = 'enemy'
         elif f.role == 'ranged':
             kind = 'shoot'
     dur, hit = {'shoot': (SHOOT_TIME, SHOOT_TIME * SHOOT_HIT), 'move': (MOVE_TIME, 0.0),
-                'defend': (DEFEND_TIME, 0.0)}.get(kind, (ACT_TIME, HIT_AT))
+                'defend': (DEFEND_TIME, 0.0), 'taunt': (TAUNT_TIME, 0.0)}.get(kind, (ACT_TIME, HIT_AT))
     anim = {'kind': kind, 'act': a, 'actor': f, 'target': a['target'], 't': 0.0, 'done': False,
             'dur': dur, 'hit': hit}
     if kind == 'move':   # 칸은 바로 옮기고, 그림은 깡충 뛰어 따라간다
@@ -372,12 +382,17 @@ def apply_hit():
     if r['kind'] == 'defend':
         popups.append(['수비!', av['x'], av['y'] + 120, 0.9, GUARD])
         return
+    if r['kind'] == 'taunt':
+        popups.append(['도발! 나를 쳐라!', av['x'], av['y'] + 120, 1.1, TAUNT_COLOR])
+        return
     tv = view_of(a['target'])
     if r['kind'] == 'support':
         popups.append([f'+{r["healed"]}  힘 보태기!', tv['x'], tv['y'] + 120, 1.0, (70, 150, 100)])
         return
     tv['shake'] = HIT_FLASH
     popups.append([f'-{r["dmg"]}', tv['x'], tv['y'] + 110, 1.0, (210, 70, 80)])
+    if a['act'].get('lured'):
+        popups.append(['도발에 끌려왔다!', tv['x'], tv['y'] + 170, 1.0, TAUNT_COLOR])
     if a['target'].defending:
         popups.append(['막았다!', tv['x'], tv['y'] + 140, 1.0, GUARD])
     elif r['mul'] > 1:
@@ -480,6 +495,9 @@ def offset(v):
         e = u * u * (3 - 2 * u)
         fx, fy = anim['from']
         dx, dy = (fx - v['x']) * (1 - e), (fy - v['y']) * (1 - e) + math.sin(u * math.pi) * MOVE_HOP
+    elif anim and anim['actor'] is v['f'] and anim['kind'] == 'taunt':   # 두 번 콩콩
+        u = min(1.0, anim['t'] / anim['dur'])
+        dy = abs(math.sin(u * math.pi * 2)) * 12
     elif anim and anim['actor'] is v['f'] and anim['kind'] in ('attack', 'enemy'):
         tv = view_of(anim['target'])
         k = math.sin(min(1.0, anim['t'] / anim['dur']) * math.pi) * LUNGE
@@ -533,7 +551,9 @@ def draw_fighter(v):
         image('draw', 'spot_on.png').draw(x, y)
     elif actor and mode == 'attack' and valid_pick(actor, v):   # 칠 수 있는 적
         image('draw', 'spot.png').draw(x, y)
-    if f.defending and f.alive:
+    if battle_state.taunting(f):
+        text.draw('도발 중', x, y + 150, 18, TAUNT_COLOR, 'c')
+    elif f.defending and f.alive:
         text.draw('수비 중', x, y + 150, 18, GUARD, 'c')
     if 'rig' in v:
         if v['rig']:
@@ -624,7 +644,9 @@ def draw_hud():
                'attack': f'{name}: 누구를 칠까요?' + ('' if f.reach == 'far' else ' (앞줄만)'),
                'support': f'{name}: 누구를 도울까요?'}.get(mode, f'{name}: 무엇을 할까요?')
     elif battle_state.phase == 'run' and anim:
-        msg = f'{label(view_of(anim["actor"]))} {PLAN_WORDS.get(anim["act"]["kind"], "")}!'
+        act = anim['act']
+        word = battle.SKILLS[act['skill']]['name'] if act['kind'] == 'attack' else PLAN_WORDS.get(act['kind'], '')
+        msg = f'{label(view_of(anim["actor"]))} {word}!'
     else:
         msg = ''
     text.draw(msg, W / 2, 680, 28, INK, 'c')

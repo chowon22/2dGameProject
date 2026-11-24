@@ -210,6 +210,36 @@ class BattleTest(unittest.TestCase):
         self.assertTrue(melee.boost)
         self.assertGreater(b.damage(melee, e), 2)                 # 힘을 받은 공격
 
+    def test_taunt_skill(self):
+        b = self.make([{'hp': 100, 'atk': 1, 'role': 'tank', 'speed': 1}, {'hp': 30, 'atk': 1, 'role': 'melee'},
+                       {'hp': 30, 'atk': 1, 'role': 'ranged'}],
+                      [{'hp': 999, 'atk': 5, 'speed': 9}, {'hp': 999, 'atk': 5, 'speed': 9}])
+        tank, melee, ranged = b.allies
+        self.assertIn('taunt', tank.skills)
+        self.assertNotIn('taunt', melee.skills)
+        self.assertFalse(b.plan(tank, 'attack', b.enemies[0], 'taunt'))   # 도발은 대상 없이
+        self.assertTrue(b.plan(tank, 'attack', None, 'taunt'))
+        b.plan(melee, 'wait')
+        b.plan(ranged, 'wait')
+        q = b.queue()
+        self.assertEqual(q[0]['skill'], 'taunt')                  # 스피드가 느려도 공격보다 먼저
+        for a in q:
+            a, _ = b.prepare(a)
+            if a:
+                b.execute(a)
+        self.assertEqual((melee.hp, ranged.hp), (30, 30))         # 공격이 모두 탱커에게
+        self.assertEqual(tank.hp, 90)
+        b.end_round()
+        self.assertFalse(b.taunting(tank))                        # 도발은 그 턴만
+
+    def test_taunt_out_of_reach(self):
+        b = self.make([{'hp': 100, 'atk': 1, 'role': 'tank'}, {'hp': 30, 'atk': 1, 'role': 'melee'}],
+                      [{'hp': 999, 'atk': 5}], ally_slots=[3, 0])
+        melee, tank = b.allies                                    # 칸 순서로 놓인다
+        b.taunters['ally'] = tank                                 # 뒷줄 탱커는 근거리 적에게 닿지 않는다
+        a, _ = b.prepare({'actor': b.enemies[0], 'kind': 'attack', 'target': melee, 'skill': 'basic'})
+        self.assertIs(a['target'], melee)
+
     def test_speed_stat(self):
         fast = stats.unit_stats({'frame': 'ranged', 'body': 'small', 'ink': {'black': 100}})
         slow = stats.unit_stats({'frame': 'tank', 'body': 'large', 'ink': {'black': 100}})
