@@ -5,8 +5,9 @@
   서포터는 아군을 누르면 치료 + 다음 공격 힘 보태기, 적을 누르면 약하게 공격. 넘기기로 건너뛸 수 있다
 - 적 차례: 적이 하나씩 아군을 공격 (탱커가 공격을 끌어온다)
 - 체력바 대신 그림이 흐려진다 (PRD 1.4: 그림이 곧 체력): 맞으면 바로 반투명, 체력이 줄수록 더 흐리게. 발밑에 네모 체력바
-- 끝: 승리면 되찾은 잉크를 받고 다음 스테이지가 열린다. 돌아가기 → 스테이지 고르기
-- 도망가기: 아무것도 받지 않고 스테이지 고르기로
+- 잉크: 몬스터를 쓰러뜨리는 그 순간 떨어뜨린 잉크를 바로 받는다 (지거나 도망가도 받은 건 그대로)
+- 끝: 승리면 다음 스테이지가 열리고, 처음 깬 스테이지면 첫 클리어 보너스 잉크를 더 받는다. 돌아가기 → 스테이지 고르기
+- 도망가기: 그때까지 받은 잉크만 가지고 스테이지 고르기로
 """
 import math
 
@@ -54,7 +55,8 @@ popups = []                                # [글씨, x, y, 남은 시간, 색]
 buttons = []
 end_button = None
 result = None                              # None / 'win' / 'lose'
-reward = {}
+reward = {}                                # 첫 클리어 보너스
+gained = {}                                # 이번 전투에서 쓰러뜨려 받은 잉크
 hover = None
 t = 0.0
 bg = {}
@@ -114,7 +116,7 @@ def make_views():
 
 
 def init():
-    global battle_state, anim, enemy_queue, enemy_turn, popups, buttons, end_button, result, reward, hover, t, bg
+    global battle_state, anim, enemy_queue, enemy_turn, popups, buttons, end_button, result, reward, gained, hover, t, bg
     bg = {name: image('prepare', name + '.png') for name in ('sky', 'far', 'mid', 'ground', 'shadow')}
     allies, enemies = make_views()
     battle_state = battle.Battle(allies, enemies)
@@ -123,6 +125,7 @@ def init():
                Button(1130, 52, 'button_flee.png', 'button_flee_hover.png', leave, 0.4, 'world')]
     end_button = Button(W / 2, 300, 'button_return.png', 'button_return_hover.png', leave, 0.0, 'world')
     result, reward, hover = None, {}, None
+    gained = {}
     t = 0.0
     title_mode.move_mouse(title_mode.mouse)
 
@@ -206,6 +209,19 @@ def apply_hit():
         popups.append(['상성이 좋아요!', tv['x'], tv['y'] + 140, 1.0, (220, 140, 40)])
     elif mul < 1:
         popups.append(['상성이 나빠요…', tv['x'], tv['y'] + 140, 1.0, SOFT])
+    if a['target'].side == 'enemy' and not a['target'].alive:
+        collect(a['target'], tv)
+
+
+def collect(enemy, tv):
+    """쓰러진 몬스터가 떨어뜨린 잉크를 바로 받고 저장한다."""
+    got = stages.add_ink(save_data.current, enemy.ref.get('drop', {}))
+    for c, n in got.items():
+        gained[c] = gained.get(c, 0) + n
+    save_data.save_current()
+    msg = '  '.join(f'{NAMES.get(c, c)} +{n}' for c, n in got.items())
+    if msg:
+        popups.append([msg, tv['x'], tv['y'] + 170, 1.4, (90, 110, 200)])
 
 
 def after_action():
@@ -395,11 +411,14 @@ def draw_result():
     image('world', 'result.png').draw(W / 2, 400)
     if result == 'win':
         text.draw('이겼어요!', W / 2, 470, 44, INK, 'c')
-        got = '  ·  '.join(f'{NAMES.get(c, c)} +{n}' for c, n in reward.items())
-        text.draw('되찾은 잉크', W / 2, 410, 24, SOFT, 'c')
-        text.draw(got or '없음', W / 2, 374, 30, INK, 'c')
     else:
         text.draw('졌어요…', W / 2, 470, 44, INK, 'c')
+    got = '  ·  '.join(f'{NAMES.get(c, c)} +{n}' for c, n in gained.items())
+    text.draw('되찾은 잉크', W / 2, 424, 22, SOFT, 'c')
+    text.draw(got or '없음', W / 2, 392, 28, INK, 'c')
+    if reward:
+        bonus = '  ·  '.join(f'{NAMES.get(c, c)} +{n}' for c, n in reward.items())
+        text.draw(f'첫 클리어 보너스  {bonus}', W / 2, 356, 22, (220, 140, 40), 'c')
     end_button.draw()
 
 
