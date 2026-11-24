@@ -75,14 +75,27 @@ class StagesTest(unittest.TestCase):
         self.assertFalse(stages.world_unlocked(data, 1))
         before = dict(data['ink'])
         got = stages.clear(data, '0-1')
+        self.assertEqual(got, stages.first_clear_bonus('0-1'))
         self.assertTrue(got)
         for c, n in got.items():
-            self.assertEqual(data['ink'][c], before.get(c, 0) + n)   # 되찾은 잉크
+            self.assertEqual(data['ink'][c], before.get(c, 0) + n)   # 첫 클리어 보너스
+        after = dict(data['ink'])
+        self.assertEqual(stages.clear(data, '0-1'), {})               # 다시 깨면 보너스 없음
+        self.assertEqual(data['ink'], after)
         self.assertTrue(stages.unlocked(data, '0-2'))
         for sid in stages.stage_ids(0):
             stages.clear(data, sid)
         self.assertTrue(stages.world_unlocked(data, 1))
         self.assertFalse(stages.unlocked(data, '1-1'))                # 데이터가 없으면 열리지 않음
+
+
+    def test_add_ink_on_kill(self):
+        data = save_data.blank(1, now=0)
+        before = dict(data['ink'])
+        drop = stages.enemies('0-1')[0]['drop']
+        self.assertEqual(stages.add_ink(data, drop), drop)
+        for c, n in drop.items():
+            self.assertEqual(data['ink'][c], before.get(c, 0) + n)   # 쓰러뜨린 순간 바로
 
 
 class BattleTest(unittest.TestCase):

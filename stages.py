@@ -3,7 +3,8 @@
 - 월드 0 ~ 7, 월드마다 스테이지 'w-1' ~ 'w-7' (아직 데이터가 없는 월드는 '준비 중')
 - 스테이지 열림: 월드의 첫 스테이지는 그 월드가 열리면, 다음 스테이지는 앞 스테이지를 깨면. 월드 w 는 월드 w-1 의 마지막 스테이지를 깨면
 - enemies(sid): 스테이지 적들 (몬스터 능력치 x 스테이지 level, 자리 0~5 — 내 유닛 자리와 같은 배치)
-- clear(data, sid): 깬 스테이지 적고 떨어뜨린 잉크를 더한다
+- add_ink(data, drop): 몬스터를 쓰러뜨릴 때마다 떨어뜨린 잉크를 바로 더한다
+- clear(data, sid): 깬 스테이지를 적는다. 처음 깼으면 첫 클리어 보너스 잉크를 더 준다
 """
 import json
 import os
@@ -12,6 +13,7 @@ import stats
 
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
 STAGES_PER_WORLD = 7
+FIRST_CLEAR_BONUS = 0.5                    # 첫 클리어 보너스: 스테이지 전체 드롭의 이만큼 더
 _data = {}
 
 
@@ -75,7 +77,7 @@ def unlocked(data, sid):
 
 
 def drops(sid):
-    """스테이지를 깨면 받는 잉크 (적들이 떨어뜨린 것 합)."""
+    """스테이지 적들을 다 쓰러뜨리면 받는 잉크 합."""
     total = {}
     for e in enemies(sid):
         for c, n in e['drop'].items():
@@ -83,11 +85,21 @@ def drops(sid):
     return total
 
 
-def clear(data, sid):
-    """깬 스테이지를 적고 잉크를 더한다. 받은 잉크를 돌려준다."""
-    got = drops(sid)
-    for c, n in got.items():
+def add_ink(data, drop):
+    """잉크를 더한다 (몬스터를 쓰러뜨린 그 순간). 더한 잉크를 돌려준다."""
+    for c, n in drop.items():
         data['ink'][c] = data['ink'].get(c, 0) + n
-    if sid not in cleared(data):
-        cleared(data).append(sid)
-    return got
+    return dict(drop)
+
+
+def first_clear_bonus(sid):
+    """처음 깨면 더 받는 잉크 (스테이지 전체 드롭 x FIRST_CLEAR_BONUS)."""
+    return {c: round(n * FIRST_CLEAR_BONUS) for c, n in drops(sid).items() if round(n * FIRST_CLEAR_BONUS) > 0}
+
+
+def clear(data, sid):
+    """깬 스테이지를 적는다. 처음 깼으면 보너스 잉크를 더하고 돌려준다 (다시 깨면 {})."""
+    if sid in cleared(data):
+        return {}
+    cleared(data).append(sid)
+    return add_ink(data, first_clear_bonus(sid))
