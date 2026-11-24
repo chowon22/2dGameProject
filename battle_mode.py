@@ -1,10 +1,14 @@
 """전투 화면 (PRD 6장). 출전 준비(units_mode)에서 시작! 을 누르면 뜬다 (push_mode, stage_id 를 정해서).
+규칙은 battle.py (한 턴 = 고르기 → 해내기).
 
-- 왼쪽에 내 유닛(놓은 자리 그대로, 틀에 맞춰 숨쉬는 그림), 오른쪽에 그 스테이지 몬스터
-- 내 차례: 앞줄부터 아군이 하나씩 (발밑이 노랗게) — 적을 누르면 달려가 휘둘러 색을 흡수(피해).
-  원딜은 달려가지 않고 제자리에서 시위를 당겨 화살을 쏜다 (화살이 닿는 순간 피해)
-  서포터는 아군을 누르면 치료 + 다음 공격 힘 보태기, 적을 누르면 약하게 공격. 넘기기로 건너뛸 수 있다
-- 적 차례: 적이 하나씩 아군을 공격 (탱커가 공격을 끌어온다)
+- 왼쪽에 내 유닛(놓은 자리 그대로, 틀에 맞춰 숨쉬는 그림), 오른쪽에 그 스테이지 몬스터. 편마다 앞줄 3칸 + 뒷줄 3칸
+- 고르기: 앞줄부터 아군마다 (발밑이 노랗게 ▼) 위쪽 행동 줄에서 고른다
+  · 이동 → 밝혀진 붙은 빈칸을 누른다 / 수비 → 바로 / 공격 → (스킬이 여럿이면 스킬) → 칠 적 (근거리는 앞줄만)
+  · 지원(서포터) → 도울 아군 / 넘기기. 행동 버튼 없이 적을 바로 눌러도 공격 (서포터는 아군을 눌러 지원)
+  · 되돌리기: 앞 아군의 고르기를 다시. 오른쪽 클릭·Esc: 고르던 것 취소
+  고른 행동은 아군 머리 위에 적힌다
+- 해내기: 다 고르면 적도 고르고 이동 → 수비·지원 → 공격 순서로, 단계마다 스피드 빠른 순 (아군·적 섞어서)
+  근딜은 달려가 휘두르고, 원딜은 제자리에서 화살을 쏜다 (화살이 닿는 순간 피해)
 - 체력바 대신 그림이 흐려진다 (PRD 1.4: 그림이 곧 체력): 맞으면 바로 반투명, 체력이 줄수록 더 흐리게. 발밑에 네모 체력바
 - 잉크: 몬스터를 쓰러뜨리는 그 순간 떨어뜨린 잉크를 바로 받는다 (지거나 도망가도 받은 건 그대로)
 - 끝: 승리면 다음 스테이지가 열리고, 처음 깬 스테이지면 첫 클리어 보너스 잉크를 더 받는다. 돌아가기 → 스테이지 고르기
@@ -13,7 +17,7 @@
 import math
 
 from pico2d import (clear_canvas, update_canvas, draw_rectangle, get_events, SDL_QUIT, SDL_KEYDOWN, SDL_MOUSEMOTION,
-                    SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT, SDLK_ESCAPE)
+                    SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDLK_ESCAPE)
 
 import battle
 import game_framework
@@ -41,6 +45,14 @@ ACT_TIME, HIT_AT = 0.62, 0.32              # 공격 한 번 걸리는 시간, �
 SHOOT_TIME = 0.95                          # 원딜 쏘기 한 번 걸리는 시간
 SHOOT_HIT = 0.7                            # 화살이 닿는 때 (SHOOT_TIME 비율, 놓는 때는 unit_rig.SHOOT_RELEASE)
 ARROW_ARC = 36                             # 화살이 날아가며 솟는 높이
+MOVE_TIME = 0.42                           # 한 칸 옮겨 가는 시간
+MOVE_HOP = 16                              # 옮겨 갈 때 깡충 뛰는 높이
+DEFEND_TIME = 0.4                          # 수비 자세 잡는 시간
+ACTIONS = ('move', 'defend', 'attack', 'support')   # 위쪽 행동 줄 (넘기기·되돌리기는 아래)
+ACTION_Y, ACTION_GAP = 600, 164            # 행동 줄 y, 버튼 사이
+SKILL_Y, SKILL_GAP = 528, 184              # 스킬 고르기 줄
+GUARD = (110, 120, 200)                    # 수비 글씨 색
+PLAN_WORDS = {'move': '이동', 'defend': '수비', 'attack': '공격', 'support': '지원', 'wait': '넘기기'}
 LUNGE = 0.42                               # 상대 쪽으로 다가가는 정도
 FADE_IN = 0.3
 HURT_MIN = stats.HURT_MIN                  # 쓰러질 때 여기서부터 사라진다
@@ -53,10 +65,14 @@ stage_id = None
 battle_state = None                        # battle.Battle
 views = []                                 # 화면에 그릴 전투원: {'f', 'x', 'y', 'rig' | 'img', 'k', 'name'}
 anim = None                                # 진행 중인 행동 연출
-enemy_queue = []
-enemy_turn = False                         # 적 차례가 시작되어 적들이 차례로 움직이는 중
+queue = []                                 # 이번 턴 남은 행동 (battle.queue)
+mode = None                                # 고르는 중: None / 'move' / 'skill' / 'attack' / 'support'
+skill = 'basic'                            # 공격에 쓸 스킬
 popups = []                                # [글씨, x, y, 남은 시간, 색]
-buttons = []
+action_buttons = {}
+skill_buttons = []
+bottom_buttons = {}
+hover_slot = None                          # 이동 고를 때 마우스가 올라간 칸
 end_button = None
 result = None                              # None / 'win' / 'lose'
 reward = {}                                # 첫 클리어 보너스
@@ -120,15 +136,20 @@ def make_views():
 
 
 def init():
-    global battle_state, anim, enemy_queue, enemy_turn, popups, buttons, end_button, result, reward, gained, hover, t, bg
+    global battle_state, anim, queue, mode, skill, popups, end_button, result, reward, gained, hover, hover_slot, t, bg
+    global action_buttons, skill_buttons, bottom_buttons
     bg = {name: image('prepare', name + '.png') for name in ('sky', 'far', 'mid', 'ground', 'shadow')}
     allies, enemies = make_views()
     battle_state = battle.Battle(allies, enemies)
-    anim, enemy_queue, enemy_turn, popups = None, [], False, []
-    buttons = [Button(930, 52, 'button_skip.png', 'button_skip_hover.png', skip, 0.0, 'world'),
-               Button(1130, 52, 'button_flee.png', 'button_flee_hover.png', leave, 0.4, 'world')]
+    anim, queue, mode, skill, popups = None, [], None, 'basic', []
+    action_buttons = {k: Button(0, ACTION_Y, f'button_{k}.png', f'button_{k}_hover.png',
+                                (lambda k=k: choose(k)), i * 0.3, 'world') for i, k in enumerate(ACTIONS)}
+    skill_buttons = []
+    bottom_buttons = {'undo': Button(730, 52, 'button_undo.png', 'button_undo_hover.png', undo, 0.8, 'world'),
+                      'skip': Button(930, 52, 'button_skip.png', 'button_skip_hover.png', skip, 0.0, 'world'),
+                      'flee': Button(1130, 52, 'button_flee.png', 'button_flee_hover.png', leave, 0.4, 'world')}
     end_button = Button(W / 2, 300, 'button_return.png', 'button_return_hover.png', leave, 0.0, 'world')
-    result, reward, hover = None, {}, None
+    result, reward, hover, hover_slot = None, {}, None, None
     gained = {}
     t = 0.0
     title_mode.move_mouse(title_mode.mouse)
@@ -146,12 +167,12 @@ def resume():
     pass
 
 
-# ---------------------------------------------------------------- 행동
+# ---------------------------------------------------------------- 고르기
 def save_hp():
-    """아군 남은 체력을 세이브의 자리별 체력에 적는다 (다친 상태가 다음 전투까지 이어진다)."""
+    """아군 남은 체력을 세이브의 자리별 체력에 적는다 (전투 중에 옮겨 다녀도 처음 자리로)."""
     hp = save_data.hp_list(save_data.current)
     for f in battle_state.allies:
-        hp[f.slot] = f.hp / f.max_hp
+        hp[f.home] = f.hp / f.max_hp
     save_data.save_current()
 
 
@@ -162,59 +183,208 @@ def leave():
     game_framework.pop_mode()
 
 
-def skip():
-    if result or anim or battle_state.turn != 'player':
+def planning():
+    return not result and not anim and battle_state.phase == 'plan'
+
+
+def visible_buttons():
+    """지금 보이는 버튼들 (행동 줄은 고르는 아군이 할 수 있는 것만)."""
+    out = []
+    f = battle_state.planner() if planning() else None
+    if f:
+        kinds = battle_state.kinds(f)
+        shown = [k for k in ACTIONS if k in kinds]
+        x0 = W / 2 - (len(shown) - 1) * ACTION_GAP / 2
+        for i, k in enumerate(shown):
+            b = action_buttons[k]
+            b.x = x0 + i * ACTION_GAP
+            out.append(b)
+        if mode == 'skill':
+            out += skill_buttons
+        out.append(bottom_buttons['skip'])
+        if battle_state.planned:
+            out.append(bottom_buttons['undo'])
+    if not result:
+        out.append(bottom_buttons['flee'])
+    return out
+
+
+def choose(kind):
+    """행동 버튼을 눌렀다."""
+    global mode, skill_buttons
+    f = battle_state.planner() if planning() else None
+    if not f:
         return
-    actor = battle_state.actor()
-    if actor:
-        battle_state.skip(actor)
-        after_action()
+    if kind == 'defend':
+        commit(f, 'defend')
+    elif kind == 'attack':
+        if len(f.skills) > 1:   # 스킬이 여럿이면 먼저 스킬 고르기
+            mode = 'skill'
+            x0 = W / 2 - (len(f.skills) - 1) * SKILL_GAP / 2
+            skill_buttons = []
+            for i, s in enumerate(f.skills):
+                b = Button(x0 + i * SKILL_GAP, SKILL_Y, 'button_skill.png', 'button_skill_hover.png',
+                           (lambda s=s: pick_skill(s)), i * 0.3, 'world')
+                b.skill = s
+                skill_buttons.append(b)
+        else:
+            pick_skill(f.skills[0])
+    else:
+        mode = kind
 
 
-def start(kind, actor, target):
-    global anim
-    dur, hit = (SHOOT_TIME, SHOOT_TIME * SHOOT_HIT) if kind == 'shoot' else (ACT_TIME, HIT_AT)
-    anim = {'kind': kind, 'actor': actor, 'target': target, 't': 0.0, 'done': False, 'dur': dur, 'hit': hit}
+def pick_skill(s):
+    global mode, skill
+    skill, mode = s, 'attack'
+
+
+def commit(f, kind, target=None, sk='basic'):
+    """행동을 정하고 다음 아군으로. 다 골랐으면 해내기 시작."""
+    global mode
+    if not battle_state.plan(f, kind, target, sk):
+        return False
+    mode = None
+    if battle_state.ready():
+        begin_run()
+    return True
+
+
+def skip():
+    f = battle_state.planner() if planning() else None
+    if f:
+        commit(f, 'wait')
+
+
+def undo():
+    global mode
+    if planning():
+        battle_state.unplan()
+        mode = None
+
+
+def cancel():
+    global mode
+    mode = None
+
+
+def move_spots(f):
+    """이동할 수 있는 칸: [(칸, x, y)]."""
+    return [(s, *spot(f.side, s)) for s in battle_state.move_slots(f)]
+
+
+def slot_at(f, mx, my):
+    for s, x, y in move_spots(f):
+        if abs(mx - x) <= 50 and y - 20 <= my <= y + 100:
+            return s
+    return None
+
+
+def valid_pick(f, v):
+    """지금 고르는 중인 행동에서 v 를 누를 수 있는지 (발밑을 밝힐지)."""
+    if not f or not v or mode in ('move', 'skill'):
+        return False
+    g = v['f']
+    if g.side != f.side and mode in ('attack', None):
+        return battle_state.can_hit(f, g, skill if mode == 'attack' else f.skills[0])
+    if g.side == f.side and mode in ('support', None):
+        return f.role == 'support' and g.alive
+    return False
 
 
 def click(mx, my):
     if result:
         end_button.click(mx, my)
         return
-    if any(b.click(mx, my) for b in buttons):
+    if any(b.click(mx, my) for b in visible_buttons()):
         return
-    if anim or battle_state.turn != 'player':
+    f = battle_state.planner() if planning() else None
+    if not f:
         return
-    actor = battle_state.actor()
+    if mode == 'move':
+        s = slot_at(f, mx, my)
+        if s is not None:
+            commit(f, 'move', s)
+        else:
+            cancel()
+        return
     v = view_at(mx, my)
-    if not actor or not v:
+    if not v:
+        if mode:
+            cancel()
         return
-    f = v['f']
-    if f.side == 'enemy':
-        start('shoot' if actor.role == 'ranged' else 'attack', actor, f)
-    elif actor.role == 'support':
-        start('support', actor, f)
+    g = v['f']
+    if g.side != f.side and mode in ('attack', None):
+        sk = skill if mode == 'attack' else f.skills[0]
+        if battle_state.can_hit(f, g, sk):
+            commit(f, 'attack', g, sk)
+        else:
+            popups.append(['근거리는 앞줄만 칠 수 있어요', v['x'], v['y'] + 140, 1.2, SOFT])
+    elif g.side == f.side and f.role == 'support' and mode in ('support', None):
+        commit(f, 'support', g)
+
+
+# ---------------------------------------------------------------- 해내기
+def begin_run():
+    global queue
+    queue = battle_state.queue()
+    next_action()
+
+
+def next_action():
+    """줄 선 행동을 하나씩 연출한다. 다 끝나면 다음 턴 고르기."""
+    while queue:
+        planned = queue.pop(0)
+        a, why = battle_state.prepare(planned)
+        if a:
+            start(a)
+            return
+        if why:
+            v = view_of(planned['actor'])
+            popups.append([why, v['x'], v['y'] + 140, 1.0, SOFT])
+    battle_state.end_round()
+
+
+def start(a):
+    global anim
+    f, kind = a['actor'], a['kind']
+    if kind == 'attack':
+        if f.side == 'enemy':
+            kind = 'enemy'
+        elif f.role == 'ranged':
+            kind = 'shoot'
+    dur, hit = {'shoot': (SHOOT_TIME, SHOOT_TIME * SHOOT_HIT), 'move': (MOVE_TIME, 0.0),
+                'defend': (DEFEND_TIME, 0.0)}.get(kind, (ACT_TIME, HIT_AT))
+    anim = {'kind': kind, 'act': a, 'actor': f, 'target': a['target'], 't': 0.0, 'done': False,
+            'dur': dur, 'hit': hit}
+    if kind == 'move':   # 칸은 바로 옮기고, 그림은 깡충 뛰어 따라간다
+        v = view_of(f)
+        anim['from'] = (v['x'], v['y'])
+        battle_state.execute(a)
+        v['x'], v['y'] = spot(f.side, f.slot)
+        anim['done'] = True
 
 
 def apply_hit():
-    """행동 연출 한가운데: 실제로 피해·치료를 넣고 숫자를 띄운다."""
+    """행동 연출 한가운데: 실제로 피해·치료·수비를 넣고 글씨를 띄운다."""
     a = anim
-    tv = view_of(a['target'])
-    if a['kind'] == 'support':
-        healed = battle_state.support(a['actor'], a['target'])
-        popups.append([f'+{healed}  힘 보태기!', tv['x'], tv['y'] + 120, 1.0, (70, 150, 100)])
+    av = view_of(a['actor'])
+    r = battle_state.execute(a['act'])
+    if r['kind'] == 'defend':
+        popups.append(['수비!', av['x'], av['y'] + 120, 0.9, GUARD])
         return
-    if a['kind'] in ('attack', 'shoot'):
-        dmg, mul = battle_state.attack(a['actor'], a['target'])
-    else:
-        dmg, mul = battle_state.enemy_hit(a['actor'], a['target'])
+    tv = view_of(a['target'])
+    if r['kind'] == 'support':
+        popups.append([f'+{r["healed"]}  힘 보태기!', tv['x'], tv['y'] + 120, 1.0, (70, 150, 100)])
+        return
     tv['shake'] = HIT_FLASH
-    popups.append([f'-{dmg}', tv['x'], tv['y'] + 110, 1.0, (210, 70, 80)])
-    if mul > 1:
+    popups.append([f'-{r["dmg"]}', tv['x'], tv['y'] + 110, 1.0, (210, 70, 80)])
+    if a['target'].defending:
+        popups.append(['막았다!', tv['x'], tv['y'] + 140, 1.0, GUARD])
+    elif r['mul'] > 1:
         popups.append(['상성이 좋아요!', tv['x'], tv['y'] + 140, 1.0, (220, 140, 40)])
-    elif mul < 1:
+    elif r['mul'] < 1:
         popups.append(['상성이 나빠요…', tv['x'], tv['y'] + 140, 1.0, SOFT])
-    if a['target'].side == 'enemy' and not a['target'].alive:
+    if a['target'].side == 'enemy' and r['killed']:
         collect(a['target'], tv)
 
 
@@ -230,8 +400,8 @@ def collect(enemy, tv):
 
 
 def after_action():
-    """행동이 끝나면: 끝났는지, 적 차례로 넘어갈지, 다음 적 행동."""
-    global result, reward, enemy_queue, enemy_turn
+    """행동 하나가 끝나면: 끝났는지 보고, 아니면 다음 행동."""
+    global result, reward
     res = battle_state.result()
     if res:
         result = res
@@ -239,50 +409,41 @@ def after_action():
             reward = stages.clear(save_data.current, stage_id)
         save_hp()
         return
-    if battle_state.turn == 'enemy':
-        if not enemy_turn:   # 적 차례가 막 시작됨: 이번 차례에 움직일 적들
-            enemy_turn = True
-            enemy_queue = [e for e, _ in battle_state.enemy_plan()]
-        next_enemy()
-
-
-def next_enemy():
-    global enemy_queue, enemy_turn
-    while enemy_queue:
-        e = enemy_queue.pop(0)
-        if e.alive:
-            target = battle_state.pick_target()
-            if target:
-                start('enemy', e, target)
-                return
-    enemy_turn = False   # 다 움직였으면 내 차례로
-    battle_state.end_enemy_turn()
+    next_action()
 
 
 # ---------------------------------------------------------------- 모드
 def handle_events():
-    global hover
+    global hover, hover_slot
     for event in get_events():
         if event.type == SDL_QUIT:
             game_framework.quit()
         elif event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE:
-            leave()
-            return
+            if mode:
+                cancel()
+            else:
+                leave()
+                return
         elif event.type == SDL_MOUSEMOTION:
             mx, my = title_mode.to_canvas(event)
             title_mode.move_mouse((mx, my))
-            for b in buttons + [end_button]:
+            for b in visible_buttons() + [end_button]:
                 b.mouse_move(mx, my)
             hover = view_at(mx, my)
-        elif event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_LEFT and t > FADE_IN:
-            click(*title_mode.to_canvas(event))
+            f = battle_state.planner() if planning() else None
+            hover_slot = slot_at(f, mx, my) if f and mode == 'move' else None
+        elif event.type == SDL_MOUSEBUTTONDOWN and t > FADE_IN:
+            if event.button == SDL_BUTTON_LEFT:
+                click(*title_mode.to_canvas(event))
+            elif event.button == SDL_BUTTON_RIGHT:
+                cancel()
 
 
 def update():
     global t, anim, popups
     dt = game_framework.frame_time
     t += dt
-    for b in buttons + [end_button]:
+    for b in visible_buttons() + [end_button]:
         b.update()
     title_mode.trail.update()
     for v in views:
@@ -312,9 +473,14 @@ def draw_background():
 
 
 def offset(v):
-    """행동 연출 중인 전투원: 상대 쪽으로 다가갔다 돌아오기 / 맞으면 흔들림."""
+    """행동 연출 중인 전투원: 상대 쪽으로 다가갔다 돌아오기 / 칸 옮기기 / 맞으면 흔들림."""
     dx = dy = 0.0
-    if anim and anim['actor'] is v['f'] and anim['kind'] in ('attack', 'enemy'):
+    if anim and anim['actor'] is v['f'] and anim['kind'] == 'move':
+        u = min(1.0, anim['t'] / anim['dur'])
+        e = u * u * (3 - 2 * u)
+        fx, fy = anim['from']
+        dx, dy = (fx - v['x']) * (1 - e), (fy - v['y']) * (1 - e) + math.sin(u * math.pi) * MOVE_HOP
+    elif anim and anim['actor'] is v['f'] and anim['kind'] in ('attack', 'enemy'):
         tv = view_of(anim['target'])
         k = math.sin(min(1.0, anim['t'] / anim['dur']) * math.pi) * LUNGE
         dx, dy = (tv['x'] - v['x']) * k, (tv['y'] - v['y']) * k
@@ -362,10 +528,13 @@ def draw_fighter(v):
     dx, dy = offset(v)
     x, y = v['x'] + dx, v['y'] + dy
     bg['shadow'].draw(x, y - 2, 90, 16)
-    actor = battle_state.actor() if not anim and not result else None
-    if f is actor or (hover is v and not anim and not result and actor and
-                      (f.side == 'enemy' or actor.role == 'support')):
+    actor = battle_state.planner() if planning() else None
+    if f is actor or (hover is v and valid_pick(actor, v)):
         image('draw', 'spot_on.png').draw(x, y)
+    elif actor and mode == 'attack' and valid_pick(actor, v):   # 칠 수 있는 적
+        image('draw', 'spot.png').draw(x, y)
+    if f.defending and f.alive:
+        text.draw('수비 중', x, y + 150, 18, GUARD, 'c')
     if 'rig' in v:
         if v['rig']:
             if anim and anim['actor'] is f and anim['kind'] in ('attack', 'shoot'):
@@ -387,6 +556,30 @@ def draw_fighter(v):
             text.draw(elem, x + HP_BAR_W / 2 + 8, y - 18, 18, INK, 'l')
     if f is actor:
         text.draw('▼', x, y + 128 + 4 * math.sin(t * 5), 24, (214, 160, 52), 'c')
+    elif planning() and f in battle_state.plans:   # 이번 턴 고른 행동
+        text.draw(plan_text(battle_state.plans[f]), x, y + 136, 18, INK, 'c')
+    if hover is v and f.alive:
+        text.draw(f'빠르기 {f.speed}', x, y - 40, 16, SOFT, 'c')
+
+
+def plan_text(p):
+    word, f, tgt = PLAN_WORDS[p['kind']], p['actor'], p['target']
+    if p['kind'] == 'move':
+        if tgt // 3 != f.slot // 3:
+            return '이동: 뒤로' if tgt >= 3 else '이동: 앞으로'
+        return '이동: 위로' if tgt < f.slot else '이동: 아래로'
+    if p['kind'] == 'attack':
+        return battle.SKILLS[p['skill']]['name']
+    return word
+
+
+def draw_move_spots():
+    """이동 고르기: 갈 수 있는 빈칸을 밝힌다."""
+    f = battle_state.planner() if planning() else None
+    if not f or mode != 'move':
+        return
+    for s, x, y in move_spots(f):
+        image('draw', 'spot_on.png' if s == hover_slot else 'spot.png').draw(x, y)
 
 
 def aim_point(v):
@@ -424,12 +617,14 @@ def draw_hud():
     text.draw(f'{battle_state.round}번째 턴', 40, 646, 22, SOFT)
     if result:
         return
-    actor = battle_state.actor()
-    if battle_state.turn == 'enemy' or (anim and anim['kind'] == 'enemy'):
-        msg = '적 차례…'
-    elif actor:
-        v = view_of(actor)
-        msg = f'{label(v)} 차례'
+    f = battle_state.planner() if planning() else None
+    if f:
+        name = label(view_of(f))
+        msg = {'move': f'{name}: 어디로 갈까요?', 'skill': f'{name}: 어떤 스킬을 쓸까요?',
+               'attack': f'{name}: 누구를 칠까요?' + ('' if f.reach == 'far' else ' (앞줄만)'),
+               'support': f'{name}: 누구를 도울까요?'}.get(mode, f'{name}: 무엇을 할까요?')
+    elif battle_state.phase == 'run' and anim:
+        msg = f'{label(view_of(anim["actor"]))} {PLAN_WORDS.get(anim["act"]["kind"], "")}!'
     else:
         msg = ''
     text.draw(msg, W / 2, 680, 28, INK, 'c')
@@ -459,15 +654,17 @@ def draw_result():
 def draw():
     clear_canvas()
     draw_background()
+    draw_move_spots()
     for v in sorted(views, key=lambda v: -v['y']):   # 먼 줄(위)부터
         draw_fighter(v)
     draw_arrow()
     for msg, x, y, left, col in popups:
         text.draw(msg, x, y, 30, col, 'c', alpha=min(1.0, left * 2))
     draw_hud()
-    if not result:
-        for b in buttons:
-            b.draw()
+    for b in visible_buttons():
+        b.draw()
+        if getattr(b, 'skill', None):
+            text.draw(battle.SKILLS[b.skill]['name'], b.x, b.y, 26, INK, 'c')
     draw_result()
     if t < FADE_IN:
         f = image('common', 'fade.png')

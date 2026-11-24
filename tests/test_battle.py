@@ -99,41 +99,122 @@ class StagesTest(unittest.TestCase):
 
 
 class BattleTest(unittest.TestCase):
-    def make(self, ally_stats, enemy_stats):
-        allies = [battle.Fighter('ally', i, s) for i, s in enumerate(ally_stats)]
-        enemies = [battle.Fighter('enemy', i, s) for i, s in enumerate(enemy_stats)]
+    def make(self, ally_stats, enemy_stats, ally_slots=None, enemy_slots=None):
+        allies = [battle.Fighter('ally', (ally_slots or range(6))[i], s) for i, s in enumerate(ally_stats)]
+        enemies = [battle.Fighter('enemy', (enemy_slots or range(6))[i], s) for i, s in enumerate(enemy_stats)]
         return battle.Battle(allies, enemies, random.Random(1))
 
-    def test_turn_order_and_win(self):
-        b = self.make([{'hp': 30, 'atk': 50, 'role': 'melee'}, {'hp': 30, 'atk': 50, 'role': 'ranged'}],
-                      [{'hp': 40, 'atk': 3}, {'hp': 40, 'atk': 3}])
-        first = b.actor()
-        self.assertIs(first, b.allies[0])
-        b.attack(first, b.enemies[0])
-        self.assertIs(b.actor(), b.allies[1])
-        b.attack(b.actor(), b.enemies[1])
-        self.assertEqual(b.turn, 'enemy')                 # 아군이 다 움직이면 적 차례
-        self.assertEqual(b.result(), 'win')
+    def play(self, b):
+        """한 턴 해내기. 해낸 행동들을 (유닛, 종류) 로 돌려준다."""
+        done = []
+        for a in b.queue():
+            a, _ = b.prepare(a)
+            if a:
+                b.execute(a)
+                done.append((a['actor'], a['kind']))
+        b.end_round()
+        return done
 
-    def test_enemy_turn_and_lose(self):
+    def test_neighbors(self):
+        self.assertEqual(battle.neighbors(0), [1, 3])
+        self.assertEqual(battle.neighbors(4), [1, 3, 5])
+        self.assertEqual(battle.neighbors(2), [1, 5])
+
+    def test_reach(self):
+        b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}, {'hp': 10, 'atk': 1, 'role': 'ranged'}],
+                      [{'hp': 10, 'atk': 1}, {'hp': 10, 'atk': 1}], enemy_slots=[1, 4])
+        melee, ranged = b.allies
+        front, back = b.enemies
+        self.assertEqual(b.targets(melee), [front])                # 근거리는 앞줄만
+        self.assertEqual(b.targets(ranged), [front, back])         # 원거리는 모든 칸
+        front.hp = 0
+        self.assertEqual(b.targets(melee), [])                     # 앞줄이 비어도 뒷줄은 못 친다
+        self.assertNotIn('attack', b.kinds(melee))
+        self.assertFalse(b.plan(melee, 'attack', back))
+
+    def test_plan_and_undo(self):
+        b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}, {'hp': 10, 'atk': 1, 'role': 'tank'}],
+                      [{'hp': 10, 'atk': 1}])
+        a0, a1 = b.allies
+        self.assertIs(b.planner(), a0)
+        self.assertFalse(b.plan(a0, 'move', 1))                    # 다른 아군이 선 칸
+        self.assertTrue(b.plan(a0, 'move', 3))
+        self.assertIs(b.planner(), a1)
+        self.assertIs(b.unplan(), a0)
+        self.assertIs(b.planner(), a0)
+        b.plan(a0, 'defend')
+        b.plan(a1, 'wait')
+        self.assertTrue(b.ready())
+
+    def test_order_move_defend_attack_by_speed(self):
+        b = self.make([{'hp': 50, 'atk': 1, 'role': 'melee', 'speed': 2},
+                       {'hp': 50, 'atk': 1, 'role': 'ranged', 'speed': 9},
+                       {'hp': 50, 'atk': 1, 'role': 'tank', 'speed': 1}],
+                      [{'hp': 99, 'atk': 1, 'speed': 5}])
+        slow, fast, tank = b.allies
+        e = b.enemies[0]
+        b.plan(slow, 'attack', e)
+        b.plan(fast, 'attack', e)
+        self.assertTrue(b.plan(tank, 'move', 5))
+        order = [(a['actor'], a['kind']) for a in b.queue()]
+        self.assertEqual(order[0], (tank, 'move'))                 # 이동이 먼저 (스피드가 가장 느려도)
+        attackers = [f for f, k in order if k == 'attack']
+        self.assertEqual(attackers, [fast, e, slow])               # 공격은 스피드 순 (아군·적 섞어서)
+
+    def test_fast_kill_stops_enemy(self):
+        b = self.make([{'hp': 5, 'atk': 50, 'role': 'melee', 'speed': 9}], [{'hp': 10, 'atk': 99, 'speed': 1}])
+        b.plan(b.allies[0], 'attack', b.enemies[0])
+        self.play(b)
+        self.assertEqual(b.result(), 'win')
+        self.assertEqual(b.allies[0].hp, 5)                        # 먼저 쓰러져서 때리지 못함
+
+    def test_defend_halves_damage(self):
+        b = self.make([{'hp': 100, 'atk': 1, 'role': 'melee'}], [{'hp': 100, 'atk': 20}])
+        b.plan(b.allies[0], 'defend')
+        self.play(b)
+        self.assertEqual(b.allies[0].hp, 100 - round(20 * battle.DEFEND_MUL))
+        self.assertFalse(b.allies[0].defending)                    # 수비는 그 턴만
+
+    def test_retarget_and_move_away(self):
+        b = self.make([{'hp': 100, 'atk': 5, 'role': 'melee', 'speed': 1}],
+                      [{'hp': 100, 'atk': 1, 'speed': 9}, {'hp': 100, 'atk': 1, 'speed': 9}], enemy_slots=[0, 1])
+        a = b.allies[0]
+        e0, e1 = b.enemies
+        b.plan(a, 'attack', e0)
+        e0.hp = 0                                                  # 노린 적이 먼저 쓰러지면
+        act, why = b.prepare({'actor': a, 'kind': 'attack', 'target': e0, 'skill': 'basic'})
+        self.assertIs(act['target'], e1)                           # 닿는 다른 적을 친다
+        e1.slot = 4                                                # 뒷줄로 가 버리면
+        act, why = b.prepare({'actor': a, 'kind': 'attack', 'target': e1, 'skill': 'basic'})
+        self.assertIsNone(act)
+        self.assertTrue(why)
+
+    def test_lose(self):
         b = self.make([{'hp': 5, 'atk': 1, 'role': 'melee'}], [{'hp': 100, 'atk': 10}])
-        b.skip(b.actor())
-        self.assertEqual(b.turn, 'enemy')
-        for e, _ in b.enemy_plan():
-            b.enemy_hit(e, b.pick_target())
+        b.plan(b.allies[0], 'wait')
+        self.play(b)
         self.assertEqual(b.result(), 'lose')
 
     def test_taunt_and_support(self):
         b = self.make([{'hp': 50, 'atk': 2, 'role': 'tank'}, {'hp': 20, 'atk': 2, 'role': 'melee'},
                        {'hp': 20, 'atk': 2, 'buff': 5, 'role': 'support'}], [{'hp': 100, 'atk': 1}])
-        hits = [b.pick_target().role for _ in range(200)]
-        self.assertGreater(hits.count('tank'), 100)       # 탱커가 공격을 끌어온다
+        e = b.enemies[0]
+        hits = [b.pick_target(e).role for _ in range(200)]
+        self.assertGreater(hits.count('tank'), 100)               # 탱커가 공격을 끌어온다
         melee = b.allies[1]
         melee.hp = 5
+        self.assertIn('support', b.kinds(b.allies[2]))
+        self.assertNotIn('support', b.kinds(melee))
         healed = b.support(b.allies[2], melee)
         self.assertGreater(healed, 0)
         self.assertTrue(melee.boost)
-        self.assertGreater(b.damage(melee, b.enemies[0]), 2)   # 힘을 받은 공격
+        self.assertGreater(b.damage(melee, e), 2)                 # 힘을 받은 공격
+
+    def test_speed_stat(self):
+        fast = stats.unit_stats({'frame': 'ranged', 'body': 'small', 'ink': {'black': 100}})
+        slow = stats.unit_stats({'frame': 'tank', 'body': 'large', 'ink': {'black': 100}})
+        self.assertGreater(fast['speed'], slow['speed'])
+        self.assertTrue(all('speed' in e for e in stages.enemies('0-1')))
 
 
 if __name__ == '__main__':

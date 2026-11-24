@@ -1,30 +1,71 @@
 """턴제 전투 규칙 (PRD 6장). pico2d 와 무관한 순수 로직 (tests/test_battle.py). 화면은 battle_mode.
 
-- 플레이어 차례: 살아 있는 아군이 자리 순서(앞줄부터)대로 한 번씩 행동한다
-  · 공격: 적 하나를 골라 흡수(피해). 피해 = 공격력 x 상성 배율 (서포터에게 힘을 받았으면 x 1.3)
-  · 서포터는 아군을 골라 치료 + 다음 공격 힘 보태기 (버프량만큼)
-  · 넘기기
-- 적 차례: 살아 있는 적이 하나씩 아군을 공격한다. 탱커가 살아 있으면 탱커 쪽으로 더 자주 (적의 공격을 끌어온다)
+자리: 편마다 6칸 — 0·1·2 앞줄, 3·4·5 뒷줄 (칸 % 3 = 줄: 위·가운데·아래). 칸 s 의 바로 뒤는 s + 3.
+
+한 턴 = 고르기 → 해내기
+- 고르기: 살아 있는 아군마다 이번 턴 행동을 하나씩 고른다 (plan). 다 고르면 적도 고른다 (plan_enemies)
+  · 이동: 붙은 빈칸(앞뒤·위아래 한 칸)으로
+  · 수비: 이번 턴 받는 피해 x DEFEND_MUL
+  · 공격: 스킬(지금은 평타뿐)을 골라 적 하나. 근거리는 적 앞줄(0·1·2)만, 원거리는 모든 칸
+  · 지원: 서포터만, 아군 하나를 치료 + 이번 턴 공격 힘 보태기
+  · 넘기기: 아무것도 안 함
+- 해내기 (queue 순서대로 prepare → execute): 이동 → 수비·지원 → 공격. 같은 단계 안에서는 스피드가 빠른 순
+  (아군·적 섞어서. 같으면 아군 먼저, 그다음 칸 순). 먼저 쓰러진 유닛은 행동하지 못한다.
+  공격할 때 노린 적이 이미 쓰러졌거나 닿지 않는 칸으로 갔으면 닿는 다른 적을 친다 (없으면 헛손질)
+- 적: 닿는 아군이 있으면 공격 (탱커가 있으면 탱커 쪽으로 더 자주), 없으면 수비.
+  근거리 적이 뒷줄에 있고 바로 앞 칸이 비었으면 ADVANCE 확률로 앞으로 나온다 (뒷줄에 숨어 버티지 않게)
 - 적이 다 쓰러지면 승리, 아군이 다 쓰러지면 패배
 """
 import random
 
 import stats
 
-POWER_UP = 1.3        # 서포터가 힘을 보탠 다음 공격 배율
-TAUNT = 0.6           # 탱커가 있으면 적이 탱커를 노릴 확률
+SLOTS = 6
+FRONT = (0, 1, 2)
+POWER_UP = 1.3        # 서포터가 힘을 보탠 공격 배율
+TAUNT = 0.6           # 닿는 탱커가 있으면 적이 탱커를 노릴 확률
+DEFEND_MUL = 0.5      # 수비하면 받는 피해 배율
+ADVANCE = 0.5         # 뒷줄 근거리 적이 앞 칸이 비었을 때 앞으로 나올 확률
+STEP = {'move': 0, 'defend': 1, 'support': 1, 'attack': 2}   # 해내는 단계 (이동 → 수비·지원 → 공격)
+KINDS = ('move', 'defend', 'attack', 'support', 'wait')
+
+# 스킬: 공격 행동에서 고른다. reach None = 쓰는 유닛의 사거리 ('near' 앞줄만 / 'far' 모든 칸)
+SKILLS = {
+    'basic': {'name': '평타', 'power': 1.0, 'reach': None},
+}
+
+
+def neighbors(slot):
+    """붙은 칸: 같은 줄 앞뒤, 같은 열 위아래."""
+    row, lane = divmod(slot, 3)
+    out = [(1 - row) * 3 + lane]
+    for d in (-1, 1):
+        if 0 <= lane + d < 3:
+            out.append(row * 3 + lane + d)
+    return sorted(out)
+
+
+def reach_of(st):
+    if st.get('reach'):
+        return st['reach']
+    return 'far' if st.get('role') == 'ranged' else 'near'
 
 
 class Fighter:
     def __init__(self, side, slot, st, ref=None):
         self.side, self.slot, self.ref = side, slot, ref
+        self.home = slot                      # 전투를 시작한 칸 (세이브의 자리)
         self.role = st.get('role')
         self.max_hp = self.hp = max(1, round(st['hp']))
         self.atk = st['atk']
         self.buff = st.get('buff', 0)
+        self.speed = st.get('speed', 5)
+        self.reach = reach_of(st)
+        self.skills = list(st.get('skills') or ['basic'])
         self.element = st.get('element')
         self.strength = st.get('strength', 0.5)
         self.boost = False
+        self.defending = False
 
     @property
     def alive(self):
@@ -34,18 +75,33 @@ class Fighter:
         return {'element': self.element, 'strength': self.strength}
 
 
+def _element_mul(a, d):
+    return stats.element_mul(a.info(), d.info())
+
+
 class Battle:
     def __init__(self, allies, enemies, rng=None):
         self.allies = sorted(allies, key=lambda f: f.slot)
         self.enemies = sorted(enemies, key=lambda f: f.slot)
         self.rng = rng or random.Random()
-        self.turn = 'player'
-        self.acted = set()
         self.round = 1
+        self.phase = 'plan'                   # 'plan' 고르기 / 'run' 해내기
+        self.plans = {}                       # Fighter → 행동 {'actor', 'kind', 'target', 'skill'}
+        self.planned = []                     # 고른 순서 (되돌리기용)
 
     # ------------------------------------------------------------ 상태
+    def side(self, side):
+        return self.allies if side == 'ally' else self.enemies
+
     def alive(self, side):
-        return [f for f in (self.allies if side == 'ally' else self.enemies) if f.alive]
+        return [f for f in self.side(side) if f.alive]
+
+    def foe_side(self, f):
+        return 'enemy' if f.side == 'ally' else 'ally'
+
+    def at(self, side, slot):
+        """그 칸에 서 있는 (살아 있는) 유닛."""
+        return next((f for f in self.side(side) if f.alive and f.slot == slot), None)
 
     def result(self):
         if not self.alive('enemy'):
@@ -54,75 +110,172 @@ class Battle:
             return 'lose'
         return None
 
-    def actor(self):
-        """지금 행동할 아군 (없으면 None — 적 차례로 넘어갈 때)."""
-        if self.turn != 'player':
+    # ------------------------------------------------------------ 사거리
+    def skill_reach(self, f, skill='basic'):
+        return SKILLS[skill]['reach'] or f.reach
+
+    def can_hit(self, f, target, skill='basic'):
+        if not target or not target.alive or target.side == f.side:
+            return False
+        return self.skill_reach(f, skill) == 'far' or target.slot in FRONT
+
+    def targets(self, f, skill='basic'):
+        return [t for t in self.alive(self.foe_side(f)) if self.can_hit(f, t, skill)]
+
+    def move_slots(self, f):
+        return [s for s in neighbors(f.slot) if self.at(f.side, s) is None]
+
+    # ------------------------------------------------------------ 고르기
+    def planner(self):
+        """지금 행동을 고를 아군 (다 골랐으면 None)."""
+        if self.phase != 'plan':
             return None
-        for f in self.allies:
-            if f.alive and f not in self.acted:
+        return next((f for f in self.allies if f.alive and f not in self.plans), None)
+
+    def kinds(self, f):
+        """f 가 고를 수 있는 행동."""
+        out = []
+        if self.move_slots(f):
+            out.append('move')
+        out.append('defend')
+        if any(self.targets(f, s) for s in f.skills):
+            out.append('attack')
+        if f.role == 'support':
+            out.append('support')
+        out.append('wait')
+        return out
+
+    def valid(self, f, kind, target=None, skill='basic'):
+        if kind not in self.kinds(f):
+            return False
+        if kind == 'move':
+            return target in self.move_slots(f)
+        if kind == 'attack':
+            return skill in f.skills and self.can_hit(f, target, skill)
+        if kind == 'support':
+            return target is not None and target.alive and target.side == f.side
+        return True
+
+    def plan(self, f, kind, target=None, skill='basic'):
+        """행동을 고른다. 고를 수 없는 행동이면 False."""
+        if not self.valid(f, kind, target, skill):
+            return False
+        self.plans[f] = {'actor': f, 'kind': kind, 'target': target, 'skill': skill}
+        if f not in self.planned:
+            self.planned.append(f)
+        return True
+
+    def unplan(self):
+        """마지막에 고른 아군의 행동을 지운다. 그 아군을 돌려준다 (없으면 None)."""
+        while self.planned:
+            f = self.planned.pop()
+            if self.plans.pop(f, None):
                 return f
         return None
 
-    # ------------------------------------------------------------ 행동
-    def damage(self, attacker, target):
-        mul = stats.element_mul(attacker.info(), target.info())
+    def ready(self):
+        return self.phase == 'plan' and self.planner() is None
+
+    def plan_enemies(self):
+        reserved = set()
+        for e in self.alive('enemy'):
+            front = e.slot - 3
+            if (e.reach == 'near' and e.slot >= 3 and self.at('enemy', front) is None and front not in reserved
+                    and self.rng.random() < ADVANCE):
+                reserved.add(front)
+                self.plans[e] = {'actor': e, 'kind': 'move', 'target': front, 'skill': 'basic'}
+                continue
+            target = self.pick_target(e)
+            if target:
+                self.plans[e] = {'actor': e, 'kind': 'attack', 'target': target, 'skill': 'basic'}
+            else:
+                self.plans[e] = {'actor': e, 'kind': 'defend', 'target': None, 'skill': 'basic'}
+
+    def pick_target(self, e, skill='basic'):
+        tgts = self.targets(e, skill)
+        if not tgts:
+            return None
+        tanks = [a for a in tgts if a.role == 'tank']
+        if tanks and self.rng.random() < TAUNT:
+            return self.rng.choice(tanks)
+        return self.rng.choice(tgts)
+
+    # ------------------------------------------------------------ 해내기
+    def order_key(self, a):
+        f = a['actor']
+        return STEP[a['kind']], -f.speed, f.side != 'ally', f.slot
+
+    def queue(self):
+        """적도 고르고, 이번 턴 해낼 행동들을 순서대로 (이동 → 수비·지원 → 공격, 단계마다 스피드 순)."""
+        self.plan_enemies()
+        self.phase = 'run'
+        acts = [a for a in self.plans.values() if a['kind'] in STEP]
+        return sorted(acts, key=self.order_key)
+
+    def prepare(self, a):
+        """해내기 직전 확인: (해낼 행동 또는 None, 못 할 때 까닭). 공격 대상이 없어졌으면 닿는 적으로 바꾼다."""
+        f = a['actor']
+        if not f.alive:
+            return None, None
+        kind = a['kind']
+        if kind == 'move':
+            if self.at(f.side, a['target']) is not None:
+                return None, '길이 막혔어요'
+            return a, None
+        if kind == 'support':
+            if not a['target'] or not a['target'].alive:
+                return None, None
+            return a, None
+        if kind == 'attack':
+            if not self.can_hit(f, a['target'], a['skill']):
+                tgts = self.targets(f, a['skill'])
+                if not tgts:
+                    return None, '닿는 적이 없어요'
+                a = dict(a, target=self.rng.choice(tgts))
+            return a, None
+        return a, None
+
+    def execute(self, a):
+        """행동을 해낸다. 결과 {'kind', ...}."""
+        f, kind, t = a['actor'], a['kind'], a['target']
+        if kind == 'move':
+            old, f.slot = f.slot, t
+            return {'kind': kind, 'from': old, 'to': t}
+        if kind == 'defend':
+            f.defending = True
+            return {'kind': kind}
+        if kind == 'support':
+            return {'kind': kind, 'healed': self.support(f, t)}
+        dmg, mul = self.attack(f, t, a['skill'])
+        return {'kind': kind, 'dmg': dmg, 'mul': mul, 'target': t, 'killed': not t.alive}
+
+    def end_round(self):
+        for f in self.allies + self.enemies:
+            f.defending = False
+        self.plans, self.planned = {}, []
+        self.round += 1
+        self.phase = 'plan'
+
+    # ------------------------------------------------------------ 계산
+    def damage(self, attacker, target, skill='basic'):
+        mul = _element_mul(attacker, target) * SKILLS[skill]['power']
         if attacker.boost:
             mul *= POWER_UP
+        if target.defending:
+            mul *= DEFEND_MUL
         return max(1, round(attacker.atk * mul))
 
-    def attack(self, attacker, target):
+    def attack(self, attacker, target, skill='basic'):
         """피해를 주고 (피해, 상성 배율) 을 돌려준다."""
-        dmg = self.damage(attacker, target)
-        mul = stats.element_mul(attacker.info(), target.info())
+        dmg = self.damage(attacker, target, skill)
         target.hp = max(0, target.hp - dmg)
         attacker.boost = False
-        self._done(attacker)
-        return dmg, mul
+        return dmg, _element_mul(attacker, target)
 
     def support(self, supporter, ally):
-        """서포터: 아군 치료 + 다음 공격 힘 보태기. 치료한 양."""
+        """서포터: 아군 치료 + 이번 턴 공격 힘 보태기. 치료한 양."""
         amount = round(3 + supporter.buff * 2)
         before = ally.hp
         ally.hp = min(ally.max_hp, ally.hp + amount)
         ally.boost = True
-        self._done(supporter)
         return ally.hp - before
-
-    def skip(self, f):
-        self._done(f)
-
-    def _done(self, f):
-        if f.side == 'ally':
-            self.acted.add(f)
-            if self.actor() is None:
-                self.turn = 'enemy'
-
-    # ------------------------------------------------------------ 적 차례
-    def enemy_plan(self):
-        """[(적, 노릴 아군)] — 차례대로 보여 주며 enemy_hit 로 실행한다."""
-        plan = []
-        for e in self.alive('enemy'):
-            plan.append((e, None))
-        return plan
-
-    def pick_target(self):
-        allies = self.alive('ally')
-        if not allies:
-            return None
-        tanks = [a for a in allies if a.role == 'tank']
-        if tanks and self.rng.random() < TAUNT:
-            return self.rng.choice(tanks)
-        return self.rng.choice(allies)
-
-    def enemy_hit(self, enemy, target):
-        if not enemy.alive or not target or not target.alive:
-            return 0, 1.0
-        dmg = self.damage(enemy, target)
-        mul = stats.element_mul(enemy.info(), target.info())
-        target.hp = max(0, target.hp - dmg)
-        return dmg, mul
-
-    def end_enemy_turn(self):
-        self.turn = 'player'
-        self.acted = set()
-        self.round += 1
