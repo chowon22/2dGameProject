@@ -411,6 +411,10 @@ def click(mx, my):
             cancel()
         return
     g = v['f']
+    if 'part' in v and mode is None:   # 행동 고르는 중 보스를 누르면 공격을 고른 것 (부위는 그다음에 누른다)
+        if 'attack' in battle_state.kinds(f):
+            pick_skill('basic')
+        return
     if g.side != f.side and mode in ('attack', None):
         sk = skill if mode == 'attack' else 'basic'   # 버튼 없이 적을 누르면 공격(평타)
         if battle_state.can_hit(f, g, sk):   # 보스는 누른 부위를 친다
@@ -769,6 +773,9 @@ def draw_labels(v):
         text.draw('▼', x, head + 36 + 4 * math.sin(t * 5), 24, (214, 160, 52), 'c')
     if hover is v and f.alive:
         text.draw(f'빠르기 {f.speed}', x, y - 40, 16, SOFT, 'c')
+        why = miss_reason(actor, f, skill) if 'part' in v and actor and mode == 'attack' else ''
+        if why:   # 가리킨 부위를 못 치면 까닭
+            text.draw(why, x, y - 62, 18, WARN, 'c')
 
 
 def head_y(v):
@@ -870,12 +877,17 @@ def draw_boss():
                  default=None)
     if bottom:   # 탑 날개: 늘 지금 맨 아래 칸이 달고 있다 (그 칸 뒤에)
         draw_part(bottom, opacity(bottom), bottom['wings'])
+    whole = 0.0   # 행동 고르는 중 보스를 가리키면 보스 전체가 은은하게 빛난다 (누르면 공격 선택)
+    if actor and mode is None and hover and 'part' in hover and 'attack' in battle_state.kinds(actor):
+        whole = 0.3 + 0.15 * math.sin(t * 5)
     for v in parts:
         a = opacity(v)
         if a > 0:
             draw_part(v, a)
         if v is picked:   # 가리키는 부위: 노란 빛 테두리가 두근두근 (앞 부위에 가려지는 곳은 가려진다)
             draw_part(v, glow, v['glow'])
+        elif whole and v['f'].alive and not v['f'].locked:
+            draw_part(v, whole, v['glow'])
 
 
 def draw_splash():
