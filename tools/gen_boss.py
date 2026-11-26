@@ -8,7 +8,8 @@
 0-4 중간보스 '운반자 탑' (TW x TH): 빨강·초록·파랑 운반자가 차곡차곡 쌓인 탑. 아래 칸이 쓰러지면 위 칸들이 내려앉는다
 - tower_red.png  : 맨 아래 (위 칸을 두 손으로 떠받치며 낑낑)
 - tower_green.png: 가운데
-- tower_blue.png : 맨 위 (작은 날개)
+- tower_blue.png : 맨 위
+- tower_*_wings.png: 탑을 띄우는 날개. 늘 맨 아래 칸이 단다 (칸마다 그 칸 자리·크기에 맞춘 한 장)
 
 0-7 최종보스 '운반자 대장' (W x H). 그리는 순서(뒤 → 앞): 날개, 덩굴 팔, 불꽃 팔, 몸통.
 팔은 몸 뒤에서 뻗어 나온다 (어깨는 몸에 가려진다). 머리엔 빨강·초록·파랑 세 방울 왕관
@@ -235,10 +236,6 @@ def tower_piece(i):
     sh.line = PLUM
     cx = TX
     top = i == len(TOWER) - 1
-    if top:   # 맨 위만 운반자처럼 작은 날개
-        for d in (-1, 1):
-            wing = bezier((cx + d * 26, cy - 26), (cx + d * 74, cy - 66), (cx + d * 80, cy - 8), (cx + d * 38, cy - 4), 20)
-            cut.filled(sh, wing, (240, 236, 250), 225, None, 1002 + d, width=2.8)
     body = blob(cx, cy, r, 0.9 if not top else 1.0)
     f = Sheet(TW, TH, seed=1003 + i * 10)
     f.fill_poly(body, BODY, 250)
@@ -299,9 +296,28 @@ def save_part(img, name):
     save(glow(img), name + '_glow.png')
 
 
+def tower_wings(i):
+    """탑을 띄우는 날개: 늘 맨 아래 칸이 단다 (아래 칸이 쓰러지면 내려앉은 칸이 이어 단다).
+    칸 i 의 도화지 자리·크기에 맞춰 양옆으로 펼친 운반자 날개 (위 칸·떠받치는 손을 가리지 않게 옆으로 낮게)."""
+    name, color, cy, r = TOWER[i]
+    sh = Sheet(TW, TH, seed=1101 + i)
+    sh.line = PLUM
+    cx = TX
+    for d in (-1, 1):
+        wing = bezier((cx + d * r * 0.7, cy - r * 0.2), (cx + d * r * 1.55, cy - r * 0.95),
+                      (cx + d * r * 1.75, cy + r * 0.05), (cx + d * r * 0.8, cy + r * 0.15), 24)
+        cut.filled(sh, wing, (240, 236, 250), 225, None, 1102 + i * 3 + d, width=2.8)
+        for j in range(2):   # 날개 결
+            sh.stroke(bezier((cx + d * r * 0.85, cy - r * 0.1), (cx + d * r * 1.2, cy - r * (0.5 - 0.2 * j)),
+                             (cx + d * r * 1.4, cy - r * (0.45 - 0.25 * j)), (cx + d * r * 1.55, cy - r * (0.3 - 0.25 * j)), 10),
+                      1.4, (170, 160, 200), 170, amp=0.4)
+    return sh.result()
+
+
 def main():
     for i, (name, *_rest) in enumerate(TOWER):
         save_part(tower_piece(i), f'tower_{name}')
+        save(tower_wings(i), f'tower_{name}_wings.png')
     save_part(wings(), 'chief_wings')
     save_part(vine(), 'chief_vine')
     save_part(flame_arm(), 'chief_flame')
