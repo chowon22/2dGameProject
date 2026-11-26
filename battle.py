@@ -22,6 +22,13 @@
 - 적: 닿는 아군이 있으면 공격 (탱커가 있으면 탱커 쪽으로 더 자주), 없으면 수비.
   근거리 적이 뒷줄에 있고 바로 앞 칸이 비었으면 ADVANCE 확률로 앞으로 나온다 (뒷줄에 숨어 버티지 않게)
 - 적이 다 쓰러지면 승리, 아군이 다 쓰러지면 패배
+
+부위 보스 (PRD 6.3, 7.2): 부위 하나하나가 적 칸 하나를 차지하는 Fighter (같은 boss 이름으로 묶인다)
+- 부위마다 체력·원소·공격이 따로. 부위가 쓰러지면 그 부위의 공격도 사라진다
+- 핵(core)은 팔(guard)이 하나라도 남아 있으면 칠 수 없다 (locked). 팔을 다 없애면 드러난다
+- 핵이 쓰러지면 남은 부위도 함께 무너진다 (fallen)
+- 보스 공격 스킬: 몬스터마다 attack 에 적힌 스킬로 친다. area 스킬은 닿는 아군 모두를 (도발에 끌리지 않는다),
+  bind 스킬은 맞은 아군을 다음 턴 이동하지 못하게 묶는다
 """
 import random
 
@@ -42,6 +49,10 @@ KINDS = ('move', 'defend', 'attack', 'skill', 'support', 'wait')
 SKILLS = {
     'basic': {'name': '평타', 'power': 1.0, 'reach': None},
     'taunt': {'name': '도발', 'self': True},
+    # 보스 부위 공격 (몬스터 attack)
+    'flame': {'name': '불꽃 휘두르기', 'power': 1.0, 'reach': None},
+    'vine': {'name': '덩굴 묶기', 'power': 0.8, 'reach': None, 'bind': True},
+    'splash': {'name': '물방울 뿌리기', 'power': 0.5, 'reach': 'far', 'area': True},
 }
 ROLE_SKILLS = {'tank': ['taunt']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
@@ -77,6 +88,18 @@ class Fighter:
         self.strength = st.get('strength', 0.5)
         self.boost = False
         self.defending = False
+        self.attack_skill = st.get('attack', 'basic')   # 적: 공격할 때 쓰는 스킬
+        self.passive = st.get('passive', False)        # 적: 아무것도 하지 않는다 (보스 핵)
+        self.boss = st.get('boss')                     # 부위 보스 이름 (같은 보스의 부위끼리 같다)
+        self.core = st.get('core', False)
+        self.guard = st.get('guard', False)            # 핵을 감싸는 부위 (팔)
+        self.guards = []                               # 핵: 감싸는 부위들 (Battle 이 채운다)
+        self.bound = 0                                 # 이 턴까지 묶여서 이동하지 못한다
+
+    @property
+    def locked(self):
+        """핵을 감싼 부위가 아직 남아 있다 (칠 수 없다)."""
+        return any(g.alive for g in self.guards)
 
     @property
     def alive(self):
@@ -100,6 +123,9 @@ class Battle:
         self.plans = {}                       # Fighter → 행동 {'actor', 'kind', 'target', 'skill'}
         self.taunters = {}                    # 편 → 이번 턴 도발한 유닛
         self.planned = []                     # 고른 순서 (되돌리기용)
+        for c in self.enemies + self.allies:
+            if c.core:
+                c.guards = [g for g in self.side(c.side) if g.guard and g.boss == c.boss]
 
     # ------------------------------------------------------------ 상태
     def side(self, side):
@@ -127,7 +153,7 @@ class Battle:
         return SKILLS[skill]['reach'] or f.reach
 
     def can_hit(self, f, target, skill='basic'):
-        if not target or not target.alive or target.side == f.side:
+        if not target or not target.alive or target.side == f.side or target.locked:
             return False
         if self.skill_reach(f, skill) == 'far':
             return True
@@ -147,7 +173,12 @@ class Battle:
         return self.taunters.get(f.side) is f and f.alive
 
     def move_slots(self, f):
+        if f.bound >= self.round:   # 덩굴에 묶였다
+            return []
         return [s for s in neighbors(f.slot) if self.at(f.side, s) is None]
+
+    def area(self, skill):
+        return SKILLS[skill].get('area', False)
 
     # ------------------------------------------------------------ 고르기
     def planner(self):
@@ -216,15 +247,24 @@ class Battle:
     def plan_enemies(self):
         reserved = set()
         for e in self.alive('enemy'):
+            if e.passive:
+                continue
             front = e.slot - 3
             if (e.reach == 'near' and e.slot >= 3 and self.at('enemy', front) is None and front not in reserved
                     and self.rng.random() < ADVANCE):
                 reserved.add(front)
                 self.plans[e] = {'actor': e, 'kind': 'move', 'target': front, 'skill': 'basic'}
                 continue
-            target = self.pick_target(e)
-            if target:
-                self.plans[e] = self.action(e, 'attack', target)
+            sk = e.attack_skill
+            kind = 'attack' if sk == 'basic' else 'skill'
+            if self.area(sk):
+                target = None
+                ok = bool(self.targets(e, sk))
+            else:
+                target = self.pick_target(e, sk)
+                ok = target is not None
+            if ok:
+                self.plans[e] = self.action(e, kind, target, sk)
             else:
                 self.plans[e] = {'actor': e, 'kind': 'defend', 'target': None, 'skill': 'basic'}
 
@@ -269,7 +309,7 @@ class Battle:
             if not a['target'] or not a['target'].alive:
                 return None, None
             return a, None
-        if kind == 'skill' and self.self_skill(a['skill']):
+        if kind == 'skill' and (self.self_skill(a['skill']) or self.area(a['skill'])):
             return a, None
         if kind in ('attack', 'skill'):
             lure = self.taunters.get(self.foe_side(f))
@@ -293,11 +333,31 @@ class Battle:
             if a['skill'] == 'taunt':
                 self.taunters[f.side] = f
             return {'kind': a['skill']}
+        if kind == 'skill' and self.area(a['skill']):   # 닿는 상대 모두
+            hits = [self.hit(f, x, a['skill']) for x in self.targets(f, a['skill'])]
+            f.boost = False
+            return {'kind': 'area', 'hits': hits}
         if t is None:   # 노린 칸이 비었다 (이동해서 피함)
             f.boost = False
             return {'kind': 'attack', 'miss': True, 'cell': a['cell']}
-        dmg, mul = self.attack(f, t, a['skill'])
-        return {'kind': 'attack', 'dmg': dmg, 'mul': mul, 'target': t, 'killed': not t.alive}
+        r = self.hit(f, t, a['skill'])
+        f.boost = False
+        return dict(r, kind='attack')
+
+    def hit(self, f, t, skill):
+        """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'fallen'}."""
+        dmg = self.damage(f, t, skill)
+        t.hp = max(0, t.hp - dmg)
+        r = {'target': t, 'dmg': dmg, 'mul': _element_mul(f, t), 'killed': not t.alive, 'bound': False, 'fallen': []}
+        if SKILLS[skill].get('bind') and t.alive:
+            t.bound = self.round + 1
+            r['bound'] = True
+        if t.core and not t.alive:   # 핵이 쓰러지면 보스가 무너진다
+            for p in self.side(t.side):
+                if p.boss == t.boss and p.alive:
+                    p.hp = 0
+                    r['fallen'].append(p)
+        return r
 
     def end_round(self):
         for f in self.allies + self.enemies:
@@ -317,13 +377,6 @@ class Battle:
         if self.taunting(target):
             mul *= TAUNT_GUARD
         return max(1, round(attacker.atk * mul))
-
-    def attack(self, attacker, target, skill='basic'):
-        """피해를 주고 (피해, 상성 배율) 을 돌려준다."""
-        dmg = self.damage(attacker, target, skill)
-        target.hp = max(0, target.hp - dmg)
-        attacker.boost = False
-        return dmg, _element_mul(attacker, target)
 
     def support(self, supporter, ally):
         """서포터: 아군 치료 + 이번 턴 공격 힘 보태기. 치료한 양."""

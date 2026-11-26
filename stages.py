@@ -5,6 +5,7 @@
 - enemies(sid): 스테이지 적들 (몬스터 능력치 x 스테이지 level, 자리 0~5 — 내 유닛 자리와 같은 배치)
 - add_ink(data, drop): 몬스터를 쓰러뜨릴 때마다 떨어뜨린 잉크를 바로 더한다
 - clear(data, sid): 깬 스테이지를 적는다. 처음 깼으면 첫 클리어 보너스 잉크를 더 준다
+- 부위 보스: 부위마다 monsters.json 의 몬스터 하나 (battle.py 부위 보스, image/boss — tools/gen_boss.py)
 """
 import json
 import os
@@ -42,7 +43,9 @@ def monster(mid):
 
 
 def enemies(sid):
-    """[{'mid', 'name', 'image', 'scale', 'slot', 'hp', 'atk', 'speed', 'reach', 'element', 'strength', 'drop', 'power'}]."""
+    """[{'mid', 'name', 'image', 'scale', 'slot', 'hp', 'atk', 'speed', 'reach', 'element', 'strength', 'drop', 'power',
+    'attack', 'passive', 'boss', 'core', 'guard', 'part'}].
+    부위 보스의 부위는 boss(보스 이름)·core(핵)·guard(핵을 감싼 팔)·part(그림 겹치기: pivot·point·hit·z, PIL 좌표)가 있다."""
     st = stage(sid)
     if not st:
         return []
@@ -54,7 +57,10 @@ def enemies(sid):
         out.append({'mid': mid, 'name': m['name'], 'image': tuple(m['image']), 'scale': m.get('scale', 1.0),
                     'slot': slot, 'hp': hp, 'atk': atk, 'buff': 0, 'speed': m.get('speed', 5),
                     'reach': m.get('reach', 'near'), 'element': m.get('element'), 'strength': 0.5,
-                    'drop': dict(m.get('drop', {})), 'power': stats.power(hp, atk), 'role': 'monster'})
+                    'drop': dict(m.get('drop', {})), 'power': stats.power(hp, atk), 'role': 'monster',
+                    'attack': m.get('attack', 'basic'), 'passive': m.get('passive', False),
+                    'boss': m.get('boss'), 'core': m.get('core', False), 'guard': m.get('guard', False),
+                    'part': m.get('part')})
     return out
 
 
