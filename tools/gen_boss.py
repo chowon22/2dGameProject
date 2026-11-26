@@ -279,13 +279,33 @@ def tower_piece(i):
     return sh.result()
 
 
+# ================================================================ 고르는 부위 빛 테두리
+GLOW = (255, 206, 84)
+
+
+def glow(img):
+    """부위 둘레에 번지는 노란 빛 테두리 (부위 고르기에서 마우스를 올린 부위 위에 겹쳐 그린다)."""
+    from PIL import Image, ImageChops, ImageFilter
+    mask = img.split()[3].point(lambda a: 255 if a > 60 else 0)
+    ring = ImageChops.subtract(mask.filter(ImageFilter.MaxFilter(13)), mask.filter(ImageFilter.MinFilter(3)))
+    ring = ring.filter(ImageFilter.GaussianBlur(2.2))
+    out = Image.new('RGBA', img.size, GLOW + (0,))
+    out.putalpha(ring.point(lambda a: min(255, int(a * 1.3))))
+    return out
+
+
+def save_part(img, name):
+    save(img, name + '.png')
+    save(glow(img), name + '_glow.png')
+
+
 def main():
     for i, (name, *_rest) in enumerate(TOWER):
-        save(tower_piece(i), f'tower_{name}.png')
-    save(wings(), 'chief_wings.png')
-    save(vine(), 'chief_vine.png')
-    save(flame_arm(), 'chief_flame.png')
-    save(core(), 'chief_core.png')
+        save_part(tower_piece(i), f'tower_{name}')
+    save_part(wings(), 'chief_wings')
+    save_part(vine(), 'chief_vine')
+    save_part(flame_arm(), 'chief_flame')
+    save_part(core(), 'chief_core')
 
 if __name__ == '__main__':
     main()
