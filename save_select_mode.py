@@ -181,7 +181,7 @@ def draw_card(slot, card):
     put(f'{slot}', TEXT_X - 20, 2, 44, INK, 'r')
     if info is None:
         put('비어 있음', TEXT_X + 6, 14, 34, INK)
-        put('눌러서 새 여정을 시작해요', TEXT_X + 6, -22, 24, SOFT)
+        put('새 게임', TEXT_X + 6, -22, 24, SOFT)
         return
     put(save_data.stage_name(info['stage']), TEXT_X + 6, 14, 34, INK)
     detail = (f'플레이 {save_data.format_play_time(info["play_time"])}  ·  '

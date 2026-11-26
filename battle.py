@@ -373,7 +373,7 @@ class Battle:
         kind = a['kind']
         if kind == 'move':
             if self.at(f.side, a['target']) is not None:
-                return None, '길이 막혔어요'
+                return None, '이동 불가'
             return a, None
         if kind == 'support':
             if not a['target'] or not a['target'].alive:

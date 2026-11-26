@@ -244,7 +244,7 @@ def pick_body(name):
 def pick_preset(unit):
     global picked, frame_id, body
     if unit.get('frame') not in frames.IDS:
-        say('그림 파일을 찾을 수 없어요')
+        say('그림 파일 없음')
         return
     frame_id = unit['frame']
     body = unit.get('body', 'medium') if unit.get('body') in frames.BODIES else 'medium'
@@ -263,7 +263,7 @@ def save_unit():
     if not save_data.current:
         return
     if all(s.paper.is_empty() for s in sheets):
-        say('아직 아무것도 그리지 않았어요')
+        say('그린 내용 없음')
         return
     name_box.stop()
     unit = save_data.add_unit(save_data.current, frame_id, counts(), ink_used(), body=body, name=name_box.value)
@@ -276,7 +276,7 @@ def save_unit():
     clear_paper()
     global preset_first
     preset_first = None   # 새로 저장한 것이 보이게 맨 끝으로
-    say(f'{frames.BODY_NAMES[body]} {frames.get(frame_id)["name"]} 유닛을 프리셋에 저장했어요!')
+    say(f'프리셋 저장 · {frames.BODY_NAMES[body]} {frames.get(frame_id)["name"]}')
 
 
 def undo():
@@ -284,7 +284,7 @@ def undo():
         which = edits.pop()
         if any([sheets[i].paper.undo() for i in which]):
             return
-    say('되돌릴 게 없어요')
+    say('되돌릴 내용 없음')
 
 
 def clear_paper():
@@ -369,12 +369,12 @@ def click(mx, my):
             return
     gone = deleter.click(preset_cards(), mx, my)
     if gone == 'asked':
-        say('한 번 더 누르면 이 프리셋을 지워요')
+        say('한 번 더 누르면 삭제')
         return
     if gone is not None:
         if gone == picked:
             picked = None   # 종이에 올려 둔 그림은 그대로 둔다
-        say('프리셋을 지웠어요')
+        say('프리셋 삭제됨')
         return
     for i, unit in enumerate(shown_units()):
         if unit_cards.hit(preset_x(i), PRESET_Y, mx, my):

@@ -165,11 +165,11 @@ def pick(unit):
         if save_data.place(data(), selected, unit['id']):
             selected = None
         else:
-            say('잉크가 모자라요')
+            say('잉크 부족')
         return
     if save_data.add_to_party(data(), unit['id']) is not None:
         return
-    say('자리가 꽉 찼어요.  자리를 골라 바꿔 놓아요' if None not in data()['party'] else '잉크가 모자라요')
+    say('빈자리 없음 · 자리를 골라 교체' if None not in data()['party'] else '잉크 부족')
 
 
 def click_slot(slot):
@@ -216,22 +216,22 @@ def heal(everyone):
     global selected
     slots = heal_targets(everyone)
     if not slots:
-        say('다친 유닛을 골라 주세요' if save_data.hurt_slots(data()) else '다친 유닛이 없어요')
+        say('다친 유닛 선택' if save_data.hurt_slots(data()) else '다친 유닛 없음')
         return
     if save_data.heal(data(), slots, heal_cost(everyone)):
-        say('모두 나았어요!' if everyone else '다 나았어요!')
+        say('치료 완료')
         selected = None
     else:
-        say('잉크가 모자라요')
+        say('잉크 부족')
 
 
 def start_battle():
     import battle_mode   # battle_mode 가 이 모듈을 부르지 않지만, 화면 모듈은 쓸 때 부른다
     if not save_data.party_units(data()):
-        say('필드에 유닛을 놓아 주세요')
+        say('배치된 유닛 없음')
         return
     if all(save_data.hp_list(data())[s] <= 0 for s, uid in enumerate(data()['party']) if uid is not None):
-        say('모두 쓰러져 있어요.  치료하고 가요')
+        say('전원 쓰러짐 · 치료 필요')
         return
     battle_mode.stage_id = stage_id
     game_framework.push_mode(battle_mode)
@@ -356,7 +356,7 @@ def release(mx, my):
         if target != what:
             save_data.swap_slots(data(), what, target)
     elif not save_data.place(data(), target, what['id']):
-        say('잉크가 모자라요')
+        say('잉크 부족')
 
 
 def click(mx, my):
@@ -371,11 +371,11 @@ def click(mx, my):
         return
     gone = deleter.click(visible(), mx, my)
     if gone == 'asked':
-        say('한 번 더 누르면 이 프리셋을 지워요')
+        say('한 번 더 누르면 삭제')
         return
     if gone is not None:
         row0 = min(row0, max_row0())
-        say('프리셋을 지웠어요')
+        say('프리셋 삭제됨')
         return
     for i, name in enumerate(TABS):
         if abs(mx - tab_x(i)) <= 62 and abs(my - LIST_Y) <= 24:
