@@ -32,6 +32,7 @@ import battle
 import game_framework
 import prepare_mode
 import save_data
+import sound
 import stages
 import stats
 import text
@@ -205,6 +206,26 @@ def make_views():
         views.append({'f': f, 'x': x, 'y': y, 'img': image(*e['image']), 'k': MONSTER_SCALE * e['scale'],
                       'name': e['name'], 'dead_t': 0.0})
     return allies, enemies
+
+
+def music():
+    """이 전투의 배경음 (sound.on_mode 가 부른다): 보스 스테이지면 보스곡."""
+    st = stages.stage(stage_id) or {}
+    return 'boss' if st.get('boss') else 'battle'
+
+
+def finish_battle(res):
+    """전투가 끝났다: 결과를 적고 곡을 멈추고 승리·패배 소리."""
+    global result, reward
+    result = res
+    if res == 'win':
+        reward = stages.clear(save_data.current, stage_id)
+    save_hp()
+    sound.stop_bgm()
+    sound.sfx('win' if res == 'win' else 'lose')
+
+
+AREA_SOUND = {'splash': 'splash', 'flame_wave': 'burn', 'stomp': 'sink', 'burst': 'blast'}   # 범위 기술 소리
 
 
 def init():
@@ -429,6 +450,7 @@ def click(mx, my):
     elif g.side == f.side:   # 아군을 누르면 그 유닛의 행동을 고른다 (순서 없이, 고른 유닛도 다시)
         battle_state.select(g)
         cancel()
+        sound.sfx('select')
 
 
 # ---------------------------------------------------------------- 해내기
@@ -454,7 +476,6 @@ def next_action():
 
 def end_round():
     """턴 끝: 화상 피해를 보여 주고, 그걸로 끝났는지 본다."""
-    global result, reward
     battle_state.end_round()
     for f, dmg in battle_state.end_burns:
         v = view_of(f)
@@ -462,12 +483,11 @@ def end_round():
         popups.append([f'-{dmg} 화상', v['x'], v['y'] + 110, 1.2, STATUS_COLORS['burn']])
         if f.side == 'enemy' and not f.alive:
             collect(f, v)
+    if battle_state.end_burns:
+        sound.sfx('burn')
     res = battle_state.result()
     if res and not result:
-        result = res
-        if res == 'win':
-            reward = stages.clear(save_data.current, stage_id)
-        save_hp()
+        finish_battle(res)
 
 
 def start(a):
@@ -487,6 +507,10 @@ def start(a):
                 'charge': (CHARGE_TIME, CHARGE_TIME * 0.5)}.get(kind, (ACT_TIME, HIT_AT))
     anim = {'kind': kind, 'act': a, 'actor': f, 'target': a['target'], 't': 0.0, 'done': False,
             'dur': dur, 'hit': hit}
+    snd = {'attack': 'swing', 'enemy': 'swing', 'shoot': 'shoot', 'move': 'move', 'taunt': 'taunt',
+           'charge': 'charge'}.get(kind)   # 맞는 소리·수비 소리는 apply_hit 에서
+    if snd:
+        sound.sfx(snd)
     if kind == 'move':   # 칸은 바로 옮기고, 그림은 깡충 뛰어 따라간다
         v = view_of(f)
         anim['from'] = (v['x'], v['y'])
@@ -505,8 +529,10 @@ def apply_hit():
         if c.alive and not c.locked:
             cv = view_of(c)
             popups.append(['핵 노출', cv['x'], cv['y'] + 200, 1.6, (220, 140, 40)])
+            sound.sfx('reveal')
     if r['kind'] == 'defend':
         popups.append(['수비', av['x'], av['y'] + 120, 0.9, GUARD])
+        sound.sfx('guard')
         return
     if r['kind'] == 'taunt':
         popups.append(['도발', av['x'], av['y'] + 120, 1.1, TAUNT_COLOR])
@@ -515,6 +541,7 @@ def apply_hit():
         popups.append([f'{battle.SKILLS[r["skill"]]["name"]} 준비', av['x'], av['y'] + 90, 1.8, WARN])
         return
     if r['kind'] == 'area':   # 범위: 앞줄 모두 / 닿는 상대 모두
+        sound.sfx(AREA_SOUND.get(r['skill'], 'hit'))
         for h in r['hits']:
             show_hit(a, h)
         if r['skill'] != 'splash':   # 물방울 뿌리기는 물방울이 날아가니 따로 안 적는다
@@ -524,10 +551,12 @@ def apply_hit():
     if r.get('miss'):   # 노린 칸이 비었다
         x, y = target_xy(a)
         popups.append(['빗나감', x, y + 110, 1.0, SOFT])
+        sound.sfx('miss')
         return
     tv = view_of(a['target'])
     if r['kind'] == 'support':
         popups.append([f'+{r["healed"]}  공격력 증가', tv['x'], tv['y'] + 120, 1.0, (70, 150, 100)])
+        sound.sfx('support')
         return
     show_hit(a, r)
 
@@ -542,16 +571,21 @@ def show_hit(a, r):
     if r.get('bound'):
         popups.append(['묶임', tv['x'], tv['y'] + 170, 1.2, BIND_COLOR])
     for s in r.get('statuses', []):
+        sound.sfx(s)                      # 'bind' / 'burn' / 'weak'
         if s != 'bind':
             popups.append([battle.STATUS_NAMES[s], tv['x'], tv['y'] + (200 if s == 'burn' else 230), 1.2,
                            STATUS_COLORS[s]])
-    if r['target'].defending or battle_state.taunting(r['target']):
+    blocked = r['target'].defending or battle_state.taunting(r['target'])
+    sound.sfx('guard' if blocked else 'crit' if r['mul'] > 1 else 'hit')
+    if blocked:
         popups.append(['방어', tv['x'], tv['y'] + 140, 1.0, GUARD])
     elif r['mul'] > 1:
         popups.append(['상성 유리', tv['x'], tv['y'] + 140, 1.0, (220, 140, 40)])
     elif r['mul'] < 1:
         popups.append(['상성 불리', tv['x'], tv['y'] + 140, 1.0, SOFT])
     if r['target'].side == 'enemy' and r['killed']:
+        if 'part' in tv:
+            sound.sfx('break')            # 부위가 부서진다
         collect(r['target'], tv)
     for p in r.get('fallen', []):   # 핵이 쓰러져 함께 무너진 부위
         pv = view_of(p)
@@ -559,6 +593,7 @@ def show_hit(a, r):
         collect(p, pv)
     if r.get('sunk'):   # 탑 위 칸들이 내려앉는다 (update_tower 가 떨어뜨린다)
         popups.append(['탑 내려앉음', tv['x'], tv['y'] + 200, 1.4, SOFT])
+        sound.sfx('sink')
 
 
 def collect(enemy, tv):
@@ -570,17 +605,14 @@ def collect(enemy, tv):
     msg = '  '.join(f'{NAMES.get(c, c)} +{n}' for c, n in got.items())
     if msg:
         popups.append([msg, tv['x'], tv['y'] + 170, 1.4, (90, 110, 200)])
+        sound.sfx('ink')
 
 
 def after_action():
     """행동 하나가 끝나면: 끝났는지 보고, 아니면 다음 행동."""
-    global result, reward
     res = battle_state.result()
     if res:
-        result = res
-        if res == 'win':
-            reward = stages.clear(save_data.current, stage_id)
-        save_hp()
+        finish_battle(res)
         return
     next_action()
 
