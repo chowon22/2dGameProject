@@ -192,8 +192,9 @@ def make_views():
         f = battle.Fighter('enemy', e['slot'], e, e)
         enemies.append(f)
         if e['part']:   # 부위 보스: 도화지를 겹쳐 그리고, 체력바는 부위 자리(point)에
-            v = {'f': f, 'layer': image(*e['image']), 'part': e['part'], 'z': e['part']['z'],
-                 'name': e['name'], 'dead_t': 0.0}
+            folder, name = e['image']
+            v = {'f': f, 'layer': image(folder, name), 'glow': image(folder, name.replace('.png', '_glow.png')),
+                 'part': e['part'], 'z': e['part']['z'], 'name': e['name'], 'dead_t': 0.0}
             v['x'], v['y'] = part_xy(v, *e['part']['point'])
             views.append(v)
             continue
@@ -385,10 +386,17 @@ def pick_part(v):
 
 
 def picked_part():
-    """부위 고르기 중 마우스가 올라간 부위 버튼의 부위 (없으면 None)."""
-    if mode != 'part':
+    """마우스가 가리키는 보스 부위 (부위 버튼 또는 보스 그림 위의 그 부위). 칠 대상을 고르는 중일 때만."""
+    f = battle_state.planner() if planning() else None
+    if not f or mode not in ('part', 'attack', None):
         return None
-    return next((b.part for b in part_buttons if b.hovered), None)
+    if mode == 'part':
+        b = next((b for b in part_buttons if b.hovered), None)
+        if b:
+            return b.part
+    if hover and 'part' in hover:
+        return hover
+    return None
 
 
 def move_spots(f):
@@ -432,8 +440,10 @@ def click(mx, my):
             cancel()
         return
     v = view_at(mx, my)
-    if mode == 'part':   # 부위 버튼 밖을 눌렀다: 보스를 또 누른 거면 그대로, 아니면 대상 고르기로
-        if not (v and 'part' in v):
+    if mode == 'part':   # 부위 버튼 밖: 보스 그림의 부위를 눌렀으면 그 부위, 아니면 대상 고르기로
+        if v and 'part' in v:
+            pick_part(v)
+        else:
             cancel()
         return
     if not v:
@@ -625,6 +635,9 @@ def handle_events():
             for b in visible_buttons() + [end_button]:
                 b.mouse_move(mx, my)
             hover = view_at(mx, my)
+            if mode == 'part' and hover and 'part' in hover:   # 그림의 부위를 가리키면 그 부위 버튼도 들뜬다
+                for b in part_buttons:
+                    b.hovered = b.hovered or b.part is hover
             f = battle_state.planner() if planning() else None
             hover_slot = slot_at(f, mx, my) if f and mode == 'move' else None
         elif event.type == SDL_MOUSEBUTTONDOWN and t > FADE_IN:
@@ -729,7 +742,9 @@ def draw_fighter(v):
     if 'part' not in v:   # 부위 그림은 draw_boss 가 먼저 다 그린다 (여기서는 체력바·글씨만)
         bg['shadow'].draw(x, y - 2, 90, 16)
     actor = battle_state.planner() if planning() else None
-    if f is actor or (hover is v and valid_pick(actor, v)) or picked_part() is v:
+    if 'part' in v:   # 보스 발밑 원은 draw_boss 가 몸 전체 아래에 하나만
+        pass
+    elif f is actor or (hover is v and valid_pick(actor, v)):
         image('draw', 'spot_on.png').draw(x, y)
     elif actor and mode == 'attack' and valid_pick(actor, v):   # 칠 수 있는 적
         image('draw', 'spot.png').draw(x, y)
@@ -869,9 +884,10 @@ def part_scale(v):
     return k
 
 
-def draw_part(v, alpha):
-    """부위 보스의 한 부위: 도화지 가운데를 BOSS_AT 에 두고, 어깨(pivot)를 축으로 돌려 그린다."""
-    img = v['layer']
+def draw_part(v, alpha, img=None):
+    """부위 보스의 한 부위: 도화지 가운데를 BOSS_AT 에 두고, 어깨(pivot)를 축으로 돌려 그린다.
+    img 를 주면 그 그림(빛 테두리)을 부위와 똑같은 자리·각도로 그린다."""
+    img = img or v['layer']
     bob = 4 * math.sin(t * 1.6)
     cx, cy = BOSS_AT[0], BOSS_AT[1] + bob + v.get('drop', 0.0)
     if v['f'].core and v.get('shake'):
@@ -895,13 +911,23 @@ def draw_boss():
         return
     tower = any(v['f'].stack is not None for v in parts)
     if tower:   # 탑: 밑동 아래 좁은 그림자
-        bg['shadow'].draw(BOSS_AT[0], BOSS_AT[1] - parts[0]['layer'].h / 2 + 18, 170, 26)
+        gx, gy, gw = BOSS_AT[0], BOSS_AT[1] - parts[0]['layer'].h / 2 + 18, 170
     else:
-        bg['shadow'].draw(BOSS_AT[0] + 10, BOSS_GROUND, 260, 34)
+        gx, gy, gw = BOSS_AT[0] + 10, BOSS_GROUND, 260
+    bg['shadow'].draw(gx, gy, gw, gw * 0.13)
+    actor = battle_state.planner() if planning() else None
+    if actor:   # 발밑 원: 보스 몸 전체 아래 하나 (고르는 중이면 밝게, 칠 수 있는 부위가 있으면 옅게)
+        if mode == 'part' or picked_part():
+            image('draw', 'spot_on.png').draw(gx, gy, gw, gw * 0.33)
+        elif mode == 'attack' and any(valid_pick(actor, v) for v in parts if v['f'].alive):
+            image('draw', 'spot.png').draw(gx, gy, gw, gw * 0.33)
+    picked = picked_part()
     for v in parts:
         a = opacity(v)
         if a > 0:
             draw_part(v, a)
+        if v is picked:   # 가리키는 부위: 노란 빛 테두리가 두근두근 (앞 부위에 가려지는 곳은 가려진다)
+            draw_part(v, 0.65 + 0.35 * math.sin(t * 7), v['glow'])
 
 
 def draw_splash():
