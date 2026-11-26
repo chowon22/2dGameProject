@@ -61,12 +61,12 @@ class StagesTest(unittest.TestCase):
     def test_worlds_and_stages(self):
         self.assertEqual([w['id'] for w in stages.worlds()], list(range(8)))
         self.assertEqual(stages.stage_ids(0), [f'0-{i}' for i in range(1, 8)])
-        for sid in stages.stage_ids(0) + stages.stage_ids(1):
+        for sid in stages.stage_ids(0):
             es = stages.enemies(sid)
             self.assertTrue(es, sid)
             self.assertTrue(all(0 <= e['slot'] < save_data.PARTY_MAX for e in es), sid)
             self.assertEqual(len({e['slot'] for e in es}), len(es), sid)   # 한 자리에 하나
-        self.assertIsNone(stages.stage('2-1'))                             # 아직 준비 중
+        self.assertIsNone(stages.stage('1-1'))                             # 아직 준비 중
 
     def test_unlock_and_clear(self):
         data = save_data.blank(1, now=0)
@@ -86,11 +86,7 @@ class StagesTest(unittest.TestCase):
         for sid in stages.stage_ids(0):
             stages.clear(data, sid)
         self.assertTrue(stages.world_unlocked(data, 1))
-        self.assertTrue(stages.unlocked(data, '1-1'))
-        for sid in stages.stage_ids(1):
-            stages.clear(data, sid)
-        self.assertTrue(stages.world_unlocked(data, 2))
-        self.assertFalse(stages.unlocked(data, '2-1'))                # 데이터가 없으면 열리지 않음
+        self.assertFalse(stages.unlocked(data, '1-1'))                # 데이터가 없으면 열리지 않음
 
 
     def test_add_ink_on_kill(self):
@@ -274,58 +270,58 @@ class BattleTest(unittest.TestCase):
 
 
 class BossTest(unittest.TestCase):
-    """부위 보스 (1-7 불씨 운반자)."""
+    """부위 보스: 0-7 최종보스 운반자 대장."""
 
     def make(self, ally_stats, ally_slots):
         allies = [battle.Fighter('ally', ally_slots[i], s) for i, s in enumerate(ally_stats)]
-        enemies = [battle.Fighter('enemy', e['slot'], e, e) for e in stages.enemies('1-7')]
+        enemies = [battle.Fighter('enemy', e['slot'], e, e) for e in stages.enemies('0-7')]
         b = battle.Battle(allies, enemies, random.Random(3))
         parts = {e.ref['mid']: e for e in b.enemies}
         return b, parts
 
     def test_boss_data(self):
-        es = stages.enemies('1-7')
+        es = stages.enemies('0-7')
         self.assertEqual(sum(e['core'] for e in es), 1)
-        self.assertTrue(all(e['boss'] == 'ember' and e['part'] for e in es))
+        self.assertTrue(all(e['boss'] == 'chief' and e['part'] for e in es))
         self.assertEqual({e['element'] for e in es}, {'fire', 'grass', 'water'})   # 부위마다 원소가 다르다
 
     def test_core_locked_until_arms_gone(self):
         b, p = self.make([{'hp': 99, 'atk': 999, 'role': 'ranged'}], [1])
         archer = b.allies[0]
-        core = p['ember_core']
+        core = p['chief_core']
         self.assertTrue(core.locked)
         self.assertFalse(b.can_hit(archer, core))
         self.assertNotIn(core, b.targets(archer))
-        self.assertIn(p['ember_wings'], b.targets(archer))             # 날개(뒷줄)는 원딜만
-        p['ember_flame'].hp = 0
+        self.assertIn(p['chief_wings'], b.targets(archer))             # 날개(뒷줄)는 원딜만
+        p['chief_flame'].hp = 0
         self.assertTrue(core.locked)                                    # 팔이 하나라도 남으면
-        p['ember_vine'].hp = 0
+        p['chief_vine'].hp = 0
         self.assertFalse(core.locked)                                   # 팔을 다 없애면 드러난다
         self.assertTrue(b.can_hit(archer, core))
 
     def test_melee_cannot_reach_wings(self):
         b, p = self.make([{'hp': 99, 'atk': 5, 'role': 'melee'}], [1])
-        self.assertNotIn(p['ember_wings'], b.targets(b.allies[0]))
+        self.assertNotIn(p['chief_wings'], b.targets(b.allies[0]))
 
     def test_core_falls_with_boss(self):
         b, p = self.make([{'hp': 99, 'atk': 9999, 'role': 'ranged'}], [1])
-        p['ember_flame'].hp = p['ember_vine'].hp = 0
-        r = b.hit(b.allies[0], p['ember_core'], 'basic')
+        p['chief_flame'].hp = p['chief_vine'].hp = 0
+        r = b.hit(b.allies[0], p['chief_core'], 'basic')
         self.assertTrue(r['killed'])
-        self.assertEqual(r['fallen'], [p['ember_wings']])               # 남은 부위도 함께 무너진다
+        self.assertEqual(r['fallen'], [p['chief_wings']])               # 남은 부위도 함께 무너진다
         self.assertEqual(b.result(), 'win')
 
     def test_core_does_nothing(self):
         b, p = self.make([{'hp': 99, 'atk': 1, 'role': 'melee'}], [1])
         b.plan(b.allies[0], 'wait')
         b.queue()
-        self.assertNotIn(p['ember_core'], b.plans)
-        self.assertEqual(b.plans[p['ember_flame']]['skill'], 'flame')
+        self.assertNotIn(p['chief_core'], b.plans)
+        self.assertEqual(b.plans[p['chief_flame']]['skill'], 'flame')
 
     def test_splash_hits_everyone(self):
         b, p = self.make([{'hp': 99, 'atk': 1, 'role': 'tank'}, {'hp': 99, 'atk': 1, 'role': 'melee'},
                           {'hp': 99, 'atk': 1, 'role': 'ranged'}], [0, 2, 4])
-        wings = p['ember_wings']
+        wings = p['chief_wings']
         a, _ = b.prepare(b.action(wings, 'skill', None, 'splash'))
         r = b.execute(a)
         self.assertEqual(r['kind'], 'area')
@@ -335,7 +331,7 @@ class BossTest(unittest.TestCase):
     def test_vine_binds_next_turn(self):
         b, p = self.make([{'hp': 99, 'atk': 1, 'role': 'melee'}], [2])
         hero = b.allies[0]
-        a, _ = b.prepare(b.action(p['ember_vine'], 'skill', hero, 'vine'))
+        a, _ = b.prepare(b.action(p['chief_vine'], 'skill', hero, 'vine'))
         r = b.execute(a)
         self.assertTrue(r['bound'])
         b.end_round()
@@ -346,10 +342,63 @@ class BossTest(unittest.TestCase):
 
     def test_dead_arm_stops_attacking(self):
         b, p = self.make([{'hp': 99, 'atk': 1, 'role': 'melee'}], [1])
-        p['ember_flame'].hp = 0
+        p['chief_flame'].hp = 0
         b.plan(b.allies[0], 'wait')
         b.queue()
-        self.assertNotIn(p['ember_flame'], b.plans)
+        self.assertNotIn(p['chief_flame'], b.plans)
+
+
+class TowerTest(unittest.TestCase):
+    """0-4 중간보스 운반자 탑: 아래 칸이 쓰러지면 위 칸들이 내려앉는다."""
+
+    def make(self, ally_stats, ally_slots):
+        allies = [battle.Fighter('ally', ally_slots[i], s) for i, s in enumerate(ally_stats)]
+        enemies = [battle.Fighter('enemy', e['slot'], e, e) for e in stages.enemies('0-4')]
+        b = battle.Battle(allies, enemies, random.Random(5))
+        return b, {e.ref['mid']: e for e in b.enemies}
+
+    def test_tower_data(self):
+        es = stages.enemies('0-4')
+        self.assertTrue(stages.stage('0-4').get('boss'))
+        self.assertEqual(sorted(e['stack'] for e in es), [0, 1, 2])
+        self.assertTrue(all(e['boss'] == 'tower' and e['part'] and not e['core'] for e in es))
+        bottom = next(e for e in es if e['stack'] == 0)
+        self.assertIn(bottom['slot'], battle.FRONT)                     # 맨 아래만 앞줄
+
+    def test_melee_reaches_only_bottom(self):
+        b, p = self.make([{'hp': 99, 'atk': 1, 'role': 'melee'}], [1])
+        self.assertEqual(b.targets(b.allies[0]), [p['tower_red']])
+        b2, p2 = self.make([{'hp': 99, 'atk': 1, 'role': 'ranged'}], [1])
+        self.assertEqual(len(b2.targets(b2.allies[0])), 3)              # 원딜은 어느 칸이든
+
+    def test_tower_sinks(self):
+        b, p = self.make([{'hp': 99, 'atk': 9999, 'role': 'melee'}], [1])
+        red, green, blue = p['tower_red'], p['tower_green'], p['tower_blue']
+        slots = (red.slot, green.slot, blue.slot)
+        r = b.hit(b.allies[0], red, 'basic')
+        self.assertEqual(r['sunk'], [green, blue])                     # 위 칸들이 내려앉는다
+        self.assertEqual((green.slot, blue.slot), slots[:2])
+        self.assertEqual((b.level(green), b.level(blue)), (0, 1))
+        self.assertEqual(b.targets(b.allies[0]), [green])               # 이제 초록이 맨 아래
+        r = b.hit(b.allies[0], green, 'basic')
+        self.assertEqual(r['sunk'], [blue])
+        self.assertEqual(blue.slot, slots[0])
+        self.assertIsNone(b.result())
+        b.hit(b.allies[0], blue, 'basic')
+        self.assertEqual(b.result(), 'win')
+
+    def test_top_falls_without_sinking(self):
+        b, p = self.make([{'hp': 99, 'atk': 9999, 'role': 'ranged'}], [1])
+        r = b.hit(b.allies[0], p['tower_blue'], 'basic')                # 맨 위가 쓰러지면 아무도 안 움직인다
+        self.assertEqual(r['sunk'], [])
+
+    def test_pieces_stay_put(self):
+        b, p = self.make([{'hp': 99, 'atk': 1, 'role': 'tank'}], [3])     # 닿는 아군이 없어도 앞으로 나오지 않는다
+        p['tower_red'].hp = 0
+        b.sink(p['tower_red'])
+        b.plan(b.allies[0], 'wait')
+        b.queue()
+        self.assertTrue(all(a['kind'] != 'move' for a in b.plans.values()))
 
 
 if __name__ == '__main__':

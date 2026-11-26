@@ -29,6 +29,9 @@
 - 핵이 쓰러지면 남은 부위도 함께 무너진다 (fallen)
 - 보스 공격 스킬: 몬스터마다 attack 에 적힌 스킬로 친다. area 스킬은 닿는 아군 모두를 (도발에 끌리지 않는다),
   bind 스킬은 맞은 아군을 다음 턴 이동하지 못하게 묶는다
+- 탑(stack): 부위가 아래(0)부터 쌓여 있다. 아래 칸이 쓰러지면 남은 칸들이 한 칸씩 내려앉아 아래 칸들의 자리를
+  차지한다 (sunk). 맨 아래 칸 자리가 앞줄이면 근거리로는 맨 아래만 닿는다
+- 부위는 자리를 스스로 옮기지 않는다 (뒷줄 근거리 적이 앞으로 나오는 ADVANCE 를 하지 않는다)
 """
 import random
 
@@ -53,6 +56,8 @@ SKILLS = {
     'flame': {'name': '불꽃 휘두르기', 'power': 1.0, 'reach': None},
     'vine': {'name': '덩굴 묶기', 'power': 0.8, 'reach': None, 'bind': True},
     'splash': {'name': '물방울 뿌리기', 'power': 0.5, 'reach': 'far', 'area': True},
+    'tackle': {'name': '쿵 박치기', 'power': 1.0, 'reach': None},
+    'drip': {'name': '물방울 떨구기', 'power': 1.0, 'reach': 'far'},
 }
 ROLE_SKILLS = {'tank': ['taunt']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
@@ -94,6 +99,7 @@ class Fighter:
         self.core = st.get('core', False)
         self.guard = st.get('guard', False)            # 핵을 감싸는 부위 (팔)
         self.guards = []                               # 핵: 감싸는 부위들 (Battle 이 채운다)
+        self.stack = st.get('stack')                   # 탑: 아래부터 몇 번째 칸 (0 = 맨 아래)
         self.bound = 0                                 # 이 턴까지 묶여서 이동하지 못한다
 
     @property
@@ -126,6 +132,25 @@ class Battle:
         for c in self.enemies + self.allies:
             if c.core:
                 c.guards = [g for g in self.side(c.side) if g.guard and g.boss == c.boss]
+
+    def tower(self, f):
+        """f 와 같은 탑의 칸들 (아래부터)."""
+        return sorted((p for p in self.side(f.side) if p.boss == f.boss and p.stack is not None), key=lambda p: p.stack)
+
+    def sink(self, f):
+        """탑 칸 f 가 쓰러졌다: 남은 칸들이 아래부터 차곡차곡 내려앉는다. 내려앉은 칸들을 돌려준다."""
+        pieces = self.tower(f)
+        slots = [p.home for p in pieces]          # 처음 자리 = 아래부터 칸 자리
+        moved = []
+        for p, s in zip([p for p in pieces if p.alive], slots):
+            if p.slot != s:
+                p.slot = s
+                moved.append(p)
+        return moved
+
+    def level(self, f):
+        """탑 칸 f 가 지금 아래부터 몇 번째에 있는지 (내려앉은 뒤)."""
+        return [p for p in self.tower(f) if p.alive].index(f) if f.alive else f.stack
 
     # ------------------------------------------------------------ 상태
     def side(self, side):
@@ -250,7 +275,8 @@ class Battle:
             if e.passive:
                 continue
             front = e.slot - 3
-            if (e.reach == 'near' and e.slot >= 3 and self.at('enemy', front) is None and front not in reserved
+            if (not e.boss and e.reach == 'near' and e.slot >= 3   # 부위는 자리를 스스로 옮기지 않는다
+                    and self.at('enemy', front) is None and front not in reserved
                     and self.rng.random() < ADVANCE):
                 reserved.add(front)
                 self.plans[e] = {'actor': e, 'kind': 'move', 'target': front, 'skill': 'basic'}
@@ -345,10 +371,13 @@ class Battle:
         return dict(r, kind='attack')
 
     def hit(self, f, t, skill):
-        """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'fallen'}."""
+        """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'fallen', 'sunk'}."""
         dmg = self.damage(f, t, skill)
         t.hp = max(0, t.hp - dmg)
-        r = {'target': t, 'dmg': dmg, 'mul': _element_mul(f, t), 'killed': not t.alive, 'bound': False, 'fallen': []}
+        r = {'target': t, 'dmg': dmg, 'mul': _element_mul(f, t), 'killed': not t.alive, 'bound': False, 'fallen': [],
+             'sunk': []}
+        if t.stack is not None and not t.alive:   # 탑 칸이 쓰러지면 위 칸들이 내려앉는다
+            r['sunk'] = self.sink(t)
         if SKILLS[skill].get('bind') and t.alive:
             t.bound = self.round + 1
             r['bound'] = True
