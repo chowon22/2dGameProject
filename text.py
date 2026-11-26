@@ -12,6 +12,7 @@ from sdl2.sdlttf import TTF_OpenFont, TTF_RenderUTF8_Blended
 
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts')
 HAND = 'GamjaFlower-Regular.ttf'  # 파스텔·되찾은 색 그림체 손글씨
+BAR_FONT = 'GowunDodum-Regular.ttf'   # 구분선 | 만 이 폰트로 (손글씨 | 는 기울어 보인다)
 
 _fonts = {}
 _cache = {}
@@ -38,16 +39,33 @@ def image(s, size=28, color=(86, 68, 106), name=HAND):
     return _cache[key]
 
 
+def pieces(s, size, color, name):
+    """글씨를 그릴 조각들. 손글씨 폰트의 | 는 기울어 있어서 | 만 똑바른 폰트(BAR_FONT)로 따로 만든다."""
+    if '|' not in s or name != HAND:
+        return [image(s, size, color, name)]
+    out = []
+    parts = s.split('|')
+    for i, p in enumerate(parts):
+        if p:
+            out.append(image(p, size, color, name))
+        if i < len(parts) - 1:
+            out.append(image('|', round(size * 0.8), color, BAR_FONT))
+    return out
+
+
 def draw(s, x, y, size=28, color=(86, 68, 106), anchor='l', alpha=1.0, name=HAND, scale=1.0):
     """x, y 에 글씨를 그린다. anchor: 'l'(왼쪽 맞춤) / 'c'(가운데) / 'r'(오른쪽).
     scale: 만들어 둔 글씨를 그만큼 늘려 그린다 (버튼이 커질 때 함께 커지게)."""
     if not s:
         return
-    img = image(s, size, color, name)
-    w, h = img.w * scale, img.h * scale
-    dx = {'l': w / 2, 'c': 0, 'r': -w / 2}[anchor]
-    if alpha < 1:
-        img.opacify(alpha)
-    img.draw(x + dx, y, w, h)
-    if alpha < 1:
-        img.opacify(1)
+    imgs = pieces(s, size, color, name)
+    total = sum(img.w for img in imgs) * scale
+    left = {'l': x, 'c': x - total / 2, 'r': x - total}[anchor]
+    for img in imgs:
+        w, h = img.w * scale, img.h * scale
+        if alpha < 1:
+            img.opacify(alpha)
+        img.draw(left + w / 2, y, w, h)
+        if alpha < 1:
+            img.opacify(1)
+        left += w
