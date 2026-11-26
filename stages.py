@@ -44,7 +44,7 @@ def monster(mid):
 
 def enemies(sid):
     """[{'mid', 'name', 'image', 'scale', 'slot', 'hp', 'atk', 'speed', 'reach', 'element', 'strength', 'drop', 'power',
-    'attack', 'passive', 'boss', 'core', 'guard', 'part', 'stack'}].
+    'attack', 'passive', 'boss', 'boss_name', 'core', 'guard', 'part', 'stack'}].
     부위 보스의 부위는 boss(보스 이름)·core(핵)·guard(핵을 감싼 팔)·stack(탑 칸, 아래부터)·part(그림 겹치기: pivot·point·hit·z·center, PIL 좌표)가 있다."""
     st = stage(sid)
     if not st:
@@ -60,7 +60,7 @@ def enemies(sid):
                     'drop': dict(m.get('drop', {})), 'power': stats.power(hp, atk), 'role': 'monster',
                     'attack': m.get('attack', 'basic'), 'passive': m.get('passive', False),
                     'boss': m.get('boss'), 'core': m.get('core', False), 'guard': m.get('guard', False),
-                    'part': m.get('part'), 'stack': m.get('stack')})
+                    'part': m.get('part'), 'stack': m.get('stack'), 'boss_name': m.get('boss_name')})
     return out
 
 

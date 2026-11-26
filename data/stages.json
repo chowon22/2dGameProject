@@ -16,6 +16,6 @@
     "0-4": {"name": "회색 덤불", "level": 1.0, "boss": true, "enemies": [["tower_red", 1], ["tower_green", 4], ["tower_blue", 3]]},
     "0-5": {"name": "버섯 언덕", "level": 1.4, "enemies": [["carrier_red", 0], ["carrier_red", 2], ["carrier_green", 4]]},
     "0-6": {"name": "깊은 숲", "level": 1.55, "enemies": [["carrier_green", 0], ["carrier_blue", 1], ["carrier_red", 2], ["carrier_blue", 4]]},
-    "0-7": {"name": "봉인 장소 앞", "level": 1.0, "boss": true, "enemies": [["chief_flame", 0], ["chief_core", 1], ["chief_vine", 2], ["chief_wings", 4]]}
+    "0-7": {"name": "봉인 장소 앞", "level": 1.0, "boss": true, "final": true, "enemies": [["chief_flame", 0], ["chief_core", 1], ["chief_vine", 2], ["chief_wings", 4]]}
   }
 }
