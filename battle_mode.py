@@ -2,12 +2,13 @@
 규칙은 battle.py (한 턴 = 고르기 → 해내기).
 
 - 왼쪽에 내 유닛(놓은 자리 그대로, 틀에 맞춰 숨쉬는 그림), 오른쪽에 그 스테이지 몬스터. 편마다 앞줄 3칸 + 뒷줄 3칸
-- 고르기: 앞줄부터 아군마다 (발밑이 노랗게 ▼) 위쪽 행동 줄에서 고른다
+- 고르기: 고르는 아군(발밑이 노랗게 ▼)의 행동을 위쪽 행동 줄에서 고른다. 아군을 누르면 그 유닛을 고른다
+  (순서 없이, 이미 고른 유닛도 다시 눌러 바꾼다). 안 누르면 아직 안 고른 첫 아군
   · 이동 → 밝혀진 붙은 빈칸을 누른다 / 수비 → 바로 / 공격(평타) → 칠 적 (근거리는 가까운 앞줄만: 자기 줄과 옆 줄)
   · 스킬 → 스킬 이름 줄에서 고르기 → (적에게 쓰는 스킬이면) 칠 적. 자기에게 쓰는 스킬(도발)은 바로
-  · 지원(서포터) → 도울 아군 / 넘기기. 행동 버튼 없이 적을 바로 눌러도 공격 (서포터는 아군을 눌러 지원)
+  · 지원(서포터) → 도울 아군 / 넘기기. 행동 버튼 없이 적을 바로 눌러도 공격
   · 되돌리기: 앞 아군의 고르기를 다시. 오른쪽 클릭·Esc: 고르던 것 취소
-  고른 행동은 아군 머리 위에 적힌다
+  고른 행동은 아군 이름 옆에 (안 골랐으면 '행동 전')
 - 해내기: 다 고르면 적도 고르고 이동 → 수비·지원 → 공격 순서로, 단계마다 스피드 빠른 순 (아군·적 섞어서)
   근딜은 달려가 휘두르고, 원딜은 제자리에서 화살을 쏜다 (화살이 닿는 순간 피해)
   공격은 고를 때 그 유닛이 서 있던 칸을 노린다: 그 칸이 비었으면 빈칸에 휘두르고 '빗나감'
@@ -150,7 +151,7 @@ def box_area(b):
 
 
 def view_at(mx, my):
-    parts = [v for v in views if 'part' in v and v['f'].alive]
+    parts = [v for v in views if 'part' in v and v['f'].alive and not v['f'].locked]   # 잠긴 핵은 없는 셈 (누르지도 가리키지도 않는다)
     for v in sorted(parts, key=lambda v: box_area(part_box(v))):   # 겹치면 작은 부위(팔)부터
         x1, y1, x2, y2 = part_box(v)
         if x1 <= mx <= x2 and y1 <= my <= y2:
@@ -381,8 +382,10 @@ def valid_pick(f, v):
     g = v['f']
     if g.side != f.side and mode in ('attack', None):
         return battle_state.can_hit(f, g, skill if mode == 'attack' else 'basic')
-    if g.side == f.side and mode in ('support', None):
+    if g.side == f.side and mode == 'support':
         return f.role == 'support' and g.alive
+    if g.side == f.side and mode is None:   # 아군은 눌러서 행동을 고를 유닛으로
+        return g.alive
     return False
 
 
@@ -414,11 +417,14 @@ def click(mx, my):
             commit(f, 'attack' if sk == 'basic' else 'skill', g, sk)
         elif 'part' in v:
             why = miss_reason(f, g, sk)
-            popups.append(['잠김 | 팔을 먼저 파괴' if why == '잠김' else why, v['x'], v['y'] + 60, 1.4, SOFT])
+            popups.append([why, v['x'], v['y'] + 60, 1.4, SOFT])
         else:
             popups.append(['사거리 밖', v['x'], v['y'] + 140, 1.2, SOFT])
-    elif g.side == f.side and f.role == 'support' and mode in ('support', None):
+    elif g.side == f.side and f.role == 'support' and mode == 'support':
         commit(f, 'support', g)
+    elif g.side == f.side:   # 아군을 누르면 그 유닛의 행동을 고른다 (순서 없이, 고른 유닛도 다시)
+        battle_state.select(g)
+        cancel()
 
 
 # ---------------------------------------------------------------- 해내기
@@ -753,12 +759,14 @@ def draw_labels(v):
                 col = col or STATUS_COLORS[s]
             if words:
                 text.draw(' | '.join(words), x, head + 56, 18, col, 'c')
-    if f.alive:   # 이름: 머리 위 (보스 부위는 체력바 바로 위)
-        text.draw(v['name'], x, head + 12, 18, INK if f.side == 'ally' else ENEMY_NAME, 'c', alpha=max(a, 0.6))
+    if f.alive:   # 이름: 머리 위 (보스 부위는 체력바 바로 위). 고르는 동안 아군은 옆에 고른 행동 / 행동 전
+        name = v['name']
+        if f.side == 'ally' and planning():
+            p = battle_state.plans.get(f)
+            name += ' | ' + (plan_text(p) if p else '행동 전')
+        text.draw(name, x, head + 12, 18, INK if f.side == 'ally' else ENEMY_NAME, 'c', alpha=max(a, 0.6))
     if f is actor:
         text.draw('▼', x, head + 36 + 4 * math.sin(t * 5), 24, (214, 160, 52), 'c')
-    elif planning() and f in battle_state.plans:   # 이번 턴 고른 행동
-        text.draw(plan_text(battle_state.plans[f]), x, head + 34, 18, INK, 'c')
     if hover is v and f.alive:
         text.draw(f'빠르기 {f.speed}', x, y - 40, 16, SOFT, 'c')
 
@@ -889,8 +897,8 @@ def plan_text(p):
     word, f, tgt = PLAN_WORDS[p['kind']], p['actor'], p['target']
     if p['kind'] == 'move':
         if tgt // 3 != f.slot // 3:
-            return '이동: 뒤로' if tgt >= 3 else '이동: 앞으로'
-        return '이동: 위로' if tgt < f.slot else '이동: 아래로'
+            return '뒤로 이동' if tgt >= 3 else '앞으로 이동'
+        return '위로 이동' if tgt < f.slot else '아래로 이동'
     if p['kind'] == 'skill':
         return battle.SKILLS[p['skill']]['name']
     return word

@@ -154,6 +154,24 @@ class BattleTest(unittest.TestCase):
         b.plan(a1, 'wait')
         self.assertTrue(b.ready())
 
+    def test_plan_any_order(self):
+        b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}, {'hp': 10, 'atk': 1, 'role': 'tank'},
+                       {'hp': 10, 'atk': 1, 'role': 'ranged'}], [{'hp': 10, 'atk': 1}])
+        a0, a1, a2 = b.allies
+        b.select(a2)                                                  # 셋째부터 골라도 된다
+        self.assertIs(b.planner(), a2)
+        b.plan(a2, 'defend')
+        self.assertIs(b.planner(), a0)                                # 다음은 안 고른 첫 아군
+        b.plan(a0, 'wait')
+        b.select(a2)                                                  # 고른 아군을 다시 골라 바꾼다
+        self.assertIs(b.planner(), a2)
+        self.assertFalse(b.ready())                                   # a1 이 아직
+        b.plan(a2, 'wait')
+        self.assertEqual(b.plans[a2]['kind'], 'wait')
+        self.assertIs(b.planner(), a1)
+        b.plan(a1, 'defend')
+        self.assertTrue(b.ready())
+
     def test_order_move_defend_attack_by_speed(self):
         b = self.make([{'hp': 50, 'atk': 1, 'role': 'melee', 'speed': 2},
                        {'hp': 50, 'atk': 1, 'role': 'ranged', 'speed': 9},
@@ -285,7 +303,7 @@ class BossTest(unittest.TestCase):
         self.assertTrue(all(e['boss'] == 'chief' and e['part'] for e in es))
         self.assertEqual({e['element'] for e in es}, {'fire', 'grass', 'water'})   # 부위마다 원소가 다르다
 
-    def test_core_locked_until_arms_gone(self):
+    def test_core_locked_until_others_gone(self):
         b, p = self.make([{'hp': 99, 'atk': 999, 'role': 'ranged'}], [1])
         archer = b.allies[0]
         core = p['chief_core']
@@ -296,7 +314,9 @@ class BossTest(unittest.TestCase):
         p['chief_flame'].hp = 0
         self.assertTrue(core.locked)                                    # 팔이 하나라도 남으면
         p['chief_vine'].hp = 0
-        self.assertFalse(core.locked)                                   # 팔을 다 없애면 드러난다
+        self.assertTrue(core.locked)                                    # 날개도 남아 있으면
+        p['chief_wings'].hp = 0
+        self.assertFalse(core.locked)                                   # 다른 부위를 다 없애면 드러난다
         self.assertTrue(b.can_hit(archer, core))
 
     def test_melee_cannot_reach_wings(self):
@@ -307,16 +327,15 @@ class BossTest(unittest.TestCase):
         b, p = self.make([{'hp': 99, 'atk': 5, 'role': 'melee'}], [0])   # 맨 위 줄에서도 아래 덩굴 팔까지
         p['chief_flame'].hp = 0
         self.assertIn(p['chief_vine'], b.targets(b.allies[0]))
-        p['chief_vine'].hp = 0
-        self.assertIn(p['chief_core'], b.targets(b.allies[0]))
         self.assertNotIn(p['chief_wings'], b.targets(b.allies[0]))      # 날개는 원딜만
+        p['chief_vine'].hp = p['chief_wings'].hp = 0
+        self.assertIn(p['chief_core'], b.targets(b.allies[0]))          # 드러난 핵은 근딜도
 
     def test_core_falls_with_boss(self):
         b, p = self.make([{'hp': 99, 'atk': 9999, 'role': 'ranged'}], [1])
-        p['chief_flame'].hp = p['chief_vine'].hp = 0
+        p['chief_flame'].hp = p['chief_vine'].hp = p['chief_wings'].hp = 0
         r = b.hit(b.allies[0], p['chief_core'], 'basic')
         self.assertTrue(r['killed'])
-        self.assertEqual(r['fallen'], [p['chief_wings']])               # 남은 부위도 함께 무너진다
         self.assertEqual(b.result(), 'win')
 
     def test_core_does_nothing(self):
@@ -409,7 +428,7 @@ class PatternTest(unittest.TestCase):
     def test_core_wakes_when_revealed(self):
         b, p = self.make('0-7', [{'hp': 999, 'atk': 1, 'role': 'tank'}], [1])
         core = p['chief_core']
-        p['chief_flame'].hp = p['chief_vine'].hp = 0
+        p['chief_flame'].hp = p['chief_vine'].hp = p['chief_wings'].hp = 0
         b.plan(b.allies[0], 'defend')
         b.queue()
         self.assertEqual(b.plans[core]['kind'], 'charge')              # 드러나면 세 색 폭발을 모은다

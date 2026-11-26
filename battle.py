@@ -3,7 +3,8 @@
 자리: 편마다 6칸 — 0·1·2 앞줄, 3·4·5 뒷줄 (칸 % 3 = 줄: 위·가운데·아래). 칸 s 의 바로 뒤는 s + 3.
 
 한 턴 = 고르기 → 해내기
-- 고르기: 살아 있는 아군마다 이번 턴 행동을 하나씩 고른다 (plan). 다 고르면 적도 고른다 (plan_enemies)
+- 고르기: 살아 있는 아군마다 이번 턴 행동을 하나씩 고른다 (plan). 순서는 자유 (select 로 아무 아군이나, 고른 아군도 다시).
+  다 고르면 적도 고른다 (plan_enemies)
   · 이동: 붙은 빈칸(앞뒤·위아래 한 칸)으로
   · 수비: 이번 턴 받는 피해 x DEFEND_MUL
   · 공격: 평타로 적 하나. 근거리는 적 앞줄(0·1·2) 중 가까운 칸만 — 자기 줄과 바로 옆 줄 (가운데 줄이면 3칸,
@@ -25,7 +26,7 @@
 
 부위 보스 (PRD 6.3, 7.2): 부위 하나하나가 적 칸 하나를 차지하는 Fighter (같은 boss 이름으로 묶인다)
 - 부위마다 체력·원소·공격이 따로. 부위가 쓰러지면 그 부위의 공격도 사라진다
-- 핵(core)은 팔(guard)이 하나라도 남아 있으면 칠 수 없다 (locked). 팔을 다 없애면 드러난다
+- 핵(core)은 감싼 부위(guard: 대장은 두 팔과 날개)가 하나라도 남아 있으면 칠 수 없다 (locked). 다 없애면 드러난다
 - 핵이 쓰러지면 남은 부위도 함께 무너진다 (fallen)
 - 보스 공격 스킬: 몬스터마다 attack 에 적힌 스킬로 친다. area 스킬은 닿는 아군 모두를 (도발에 끌리지 않는다),
   bind 스킬은 맞은 아군을 다음 턴 이동하지 못하게 묶는다
@@ -158,6 +159,7 @@ class Battle:
         self.plans = {}                       # Fighter → 행동 {'actor', 'kind', 'target', 'skill'}
         self.taunters = {}                    # 편 → 이번 턴 도발한 유닛
         self.planned = []                     # 고른 순서 (되돌리기용)
+        self.focus = None                     # 눌러서 고른, 지금 행동을 정하는 아군
         self.end_burns = []                   # 지난 턴 끝에 화상으로 입은 피해 [(유닛, 피해)]
         for c in self.enemies + self.allies:
             if c.core:
@@ -245,10 +247,18 @@ class Battle:
 
     # ------------------------------------------------------------ 고르기
     def planner(self):
-        """지금 행동을 고를 아군 (다 골랐으면 None)."""
+        """지금 행동을 고를 아군: 눌러서 고른 아군(focus, 이미 골랐어도 다시 고를 수 있다), 없으면 아직 안 고른 첫 아군.
+        다 골랐으면 None."""
         if self.phase != 'plan':
             return None
+        if self.focus is not None and self.focus.alive:
+            return self.focus
         return next((f for f in self.allies if f.alive and f not in self.plans), None)
+
+    def select(self, f):
+        """아군 f 의 행동을 지금 고르기로 (순서 없이, 이미 고른 아군도 다시)."""
+        if self.phase == 'plan' and f.side == 'ally' and f.alive:
+            self.focus = f
 
     def kinds(self, f):
         """f 가 고를 수 있는 행동."""
@@ -285,8 +295,11 @@ class Battle:
         if not self.valid(f, kind, target, skill):
             return False
         self.plans[f] = self.action(f, kind, target, skill)
-        if f not in self.planned:
-            self.planned.append(f)
+        if f in self.planned:   # 다시 골랐으면 맨 뒤로 (되돌리기 순서)
+            self.planned.remove(f)
+        self.planned.append(f)
+        if self.focus is f:     # 다음은 아직 안 고른 아군
+            self.focus = None
         return True
 
     def action(self, f, kind, target=None, skill='basic'):
@@ -301,11 +314,13 @@ class Battle:
         while self.planned:
             f = self.planned.pop()
             if self.plans.pop(f, None):
+                self.focus = f
                 return f
         return None
 
     def ready(self):
-        return self.phase == 'plan' and self.planner() is None
+        """살아 있는 아군이 다 골랐다."""
+        return self.phase == 'plan' and all(f in self.plans for f in self.alive('ally'))
 
     def plan_enemies(self):
         reserved = set()
@@ -460,7 +475,7 @@ class Battle:
                 burns.append((f, dmg))
             f.burn = [[n - 1, d] for n, d in f.burn if n > 1 and f.alive]
         self.end_burns = burns
-        self.plans, self.planned = {}, []
+        self.plans, self.planned, self.focus = {}, [], None
         self.taunters = {}
         self.round += 1
         self.phase = 'plan'

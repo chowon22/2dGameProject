@@ -18,7 +18,7 @@
                  "pattern": ["vine", "thorn"], "boss": "chief", "boss_name": "운반자 대장", "guard": true, "drop": {"green": 30, "black": 40},
                  "part": {"z": 0, "pivot": [210, 285], "point": [92, 352], "hit": [0, 250, 180, 352]}},
   "chief_wings": {"name": "물방울 날개", "image": ["boss", "chief_wings.png"], "element": "water", "hp": 55, "atk": 6, "speed": 6,
-                  "reach": "far", "pattern": ["splash", "drip"], "boss": "chief", "boss_name": "운반자 대장", "drop": {"blue": 30, "black": 30},
+                  "reach": "far", "pattern": ["splash", "drip"], "boss": "chief", "boss_name": "운반자 대장", "guard": true, "drop": {"blue": 30, "black": 30},
                   "part": {"z": -1, "pivot": [300, 140], "point": [420, 268], "hit": [300, 0, 460, 268]}},
   "chief_core": {"name": "대장 핵", "image": ["boss", "chief_core.png"], "element": "fire", "hp": 140, "atk": 8, "speed": 2,
                  "pattern": ["burst"], "boss": "chief", "boss_name": "운반자 대장", "core": true, "drop": {"red": 40, "black": 80},
