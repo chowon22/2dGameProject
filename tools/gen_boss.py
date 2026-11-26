@@ -95,10 +95,7 @@ def wings():
         f.wash(tip[0] - 50, tip[1] + 24, 30, 18, (166, 204, 242), alpha=160, layers=2, blur=3)
         f.wash(root[0] + 34, root[1] - 18, 22, 12, WHITE, alpha=200, layers=2, blur=2)
         sh.masked(f, bg.poly_mask((W, H), wing))
-        for j in range(3):   # 날개 결
-            vein = bezier((root[0] + 8, root[1] - 4), (root[0] + 40, root[1] - 40 - 12 * j),
-                          (tip[0] - 60, tip[1] + 30 + 8 * j), (tip[0] - 26 - 10 * j, tip[1] + 22 + 10 * j), 14)
-            sh.stroke(vein, 1.6, (140, 164, 212), 170, amp=0.5)
+        veins(sh, wing, root, bezier(root, c1, c2, tip, 30), 902 + i)
         sh.stroke(wing + [wing[0]], 3.2)
     # 떨어지는 물방울
     for i, (x, y, r) in enumerate(((CX + 176, CY - 26, 8), (CX + 158, CY + 10, 6), (CX + 182, CY + 36, 4.5))):
@@ -307,11 +304,22 @@ def tower_wings(i):
         wing = bezier((cx + d * r * 0.7, cy - r * 0.2), (cx + d * r * 1.55, cy - r * 0.95),
                       (cx + d * r * 1.75, cy + r * 0.05), (cx + d * r * 0.8, cy + r * 0.15), 24)
         cut.filled(sh, wing, (240, 236, 250), 225, None, 1102 + i * 3 + d, width=2.8)
-        for j in range(2):   # 날개 결
-            sh.stroke(bezier((cx + d * r * 0.85, cy - r * 0.1), (cx + d * r * 1.2, cy - r * (0.5 - 0.2 * j)),
-                             (cx + d * r * 1.4, cy - r * (0.45 - 0.25 * j)), (cx + d * r * 1.55, cy - r * (0.3 - 0.25 * j)), 10),
-                      1.4, (170, 160, 200), 170, amp=0.4)
+        root = (cx + d * r * 0.75, cy - r * 0.05)
+        veins(sh, wing, root, wing[:25], 1105 + i * 3 + d, n=2, color=(170, 160, 200), width=1.4)
     return sh.result()
+
+
+def veins(sh, wing, root, edge, seed, n=3, color=(140, 164, 212), width=1.6):
+    """날개 결: 뿌리에서 바깥 가장자리(edge) 쪽으로 부채꼴로 뻗는 가는 선. 날개 안쪽(테두리에서 조금 들어온 곳)까지만."""
+    from PIL import ImageFilter
+    v = Sheet(sh.w, sh.h, seed=seed)
+    for j in range(n):
+        ex, ey = edge[int(len(edge) * (0.5 + 0.4 * (j + 1) / (n + 1)))]
+        mx, my = (root[0] + ex) / 2, (root[1] + ey) / 2
+        v.stroke(bezier(root, (mx, my - 6), (mx + (ex - mx) * 0.6, my + (ey - my) * 0.6 - 4), (ex, ey), 16),
+                 width, color, 180, amp=0.4)
+    inner = bg.poly_mask((sh.w, sh.h), wing).filter(ImageFilter.MinFilter(9))   # 테두리에 닿지 않게
+    sh.masked(v, inner)
 
 
 def main():
