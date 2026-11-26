@@ -1,16 +1,21 @@
-"""부위 보스 그림 (image/boss/*.png). 에피 0 운반자(tools/gen_cutscene.py carrier)와 같은 그림체:
-보랏빛 펜 선, 하얀 물방울 몸, 배 속에 출렁이는 색, 등의 작은 날개.
+"""에피 0 보스 그림 (image/boss/*.png). 에피 0 잡몹 운반자(tools/gen_cutscene.py carrier)와 같은 그림체:
+보랏빛 펜 선, 하얀 물방울 몸, 배 속에 출렁이는 색, 등의 작은 날개. 모두 왼쪽(아군 쪽)을 본다.
 
-보스는 부위마다 따로 흐려지고 사라지므로 (PRD 6.3) 부위마다 한 장씩, 모두 같은 크기(W x H) 도화지에
-제자리에 그린다. 전투 화면은 같은 가운데에 겹쳐 그리고, 팔·날개는 PIVOT 을 축으로 돌려 휘두른다.
+보스는 부위마다 따로 흐려지고 사라지므로 (PRD 6.3) 부위마다 한 장씩, 보스마다 같은 크기 도화지에
+제자리에 그린다. 전투 화면은 같은 가운데에 겹쳐 그리고, 부위는 pivot 을 축으로 돌려 휘두른다.
+축(pivot)·체력바 자리(point)·누르는 곳(hit)·탑 칸 가운데(center)는 data/monsters.json 에 같은 도화지 좌표(PIL)로 적는다.
 
-ember_*: 1-7 불타던 언덕 보스 '불씨 운반자' (왼쪽 = 아군 쪽을 본다)
-그리는 순서(뒤 → 앞): 날개, 덩굴 팔, 불꽃 팔, 몸통. 팔은 몸 뒤에서 뻗어 나온다 (어깨는 몸에 가려진다)
-- ember_wings.png: 물방울 날개 (물)
-- ember_vine.png : 아래 덩굴 팔 (풀)
-- ember_flame.png: 위 불꽃 팔 (불)
-- ember_core.png : 몸통과 배 속 불씨 핵 (불)
-축(pivot)·체력바 자리(point)·누르는 곳(hit)은 data/monsters.json 에 같은 도화지 좌표(PIL)로 적는다.
+0-4 중간보스 '운반자 탑' (TW x TH): 빨강·초록·파랑 운반자가 차곡차곡 쌓인 탑. 아래 칸이 쓰러지면 위 칸들이 내려앉는다
+- tower_red.png  : 맨 아래 (위 칸을 두 손으로 떠받치며 낑낑)
+- tower_green.png: 가운데
+- tower_blue.png : 맨 위 (작은 날개)
+
+0-7 최종보스 '운반자 대장' (W x H). 그리는 순서(뒤 → 앞): 날개, 덩굴 팔, 불꽃 팔, 몸통.
+팔은 몸 뒤에서 뻗어 나온다 (어깨는 몸에 가려진다). 머리엔 빨강·초록·파랑 세 방울 왕관
+- chief_wings.png: 물방울 날개 (물)
+- chief_vine.png : 아래 덩굴 팔 (풀)
+- chief_flame.png: 위 불꽃 팔 (불)
+- chief_core.png : 몸통과 배 속 핵 (불)
 
 실행:  python tools/gen_boss.py
 """
@@ -102,22 +107,35 @@ def wings():
     return sh.result()
 
 
+def ink_drop(sh, x, y, r, color, seed, width=2.6):
+    """끝이 뾰족한 잉크 방울 (뾰족한 끝이 위)."""
+    pts = [(x + math.sin(a) * r * min(1.0, (1 - math.cos(a)) * 0.9), y - math.cos(a) * r * 1.5)
+           for a in [2 * math.pi * k / 32 for k in range(32)]]
+    cut.filled(sh, pts, color, 240, WHITE, seed, width=width)
+
+
+def crown(sh):
+    """대장 왕관: 머리 위에 빨강·초록·파랑 잉크 방울 셋 (에피 0 운반자들이 나르는 세 색)."""
+    for i, (dx, col, r) in enumerate(((-30, GREEN, 13), (2, RED, 17), (34, BLUE, 13))):
+        ink_drop(sh, CX + dx, CY - R - 12 - (10 if dx == 2 else 0), r, col, 922 + i, 3.0)
+
+
 def core():
-    """몸통: 운반자처럼 하얀 물방울 몸, 배 속엔 빨강이 가득 출렁이고 그 안에 불씨 핵이 빛난다. 머리엔 작은 불꽃."""
+    """몸통: 운반자처럼 하얀 물방울 몸, 배 속엔 빨강이 가득 출렁이고 그 안에 핵이 빛난다. 머리엔 세 색 왕관."""
     sh = Sheet(W, H, seed=921)
     sh.line = PLUM
-    flame(sh, CX + 8, CY - R + 14, 0.42, 922)   # 머리 위 불꽃 (몸 뒤로 살짝 묻힘)
+    crown(sh)   # 몸 뒤로 살짝 묻힘
     body = body_points()
     f = Sheet(W, H, seed=923)
     f.fill_poly(body, BODY, 252)   # 뒤의 날개·팔이 비치지 않게
     f.wash(CX, CY + 52, 104, 62, RED, alpha=255, layers=3, blur=3)          # 배 속에 담긴 빨강
     f.wash(CX + 24, CY + 36, 44, 24, RED, alpha=210, layers=2, blur=2)
-    f.wash(CX - 4, CY + 58, 26, 24, (250, 196, 96), alpha=230, layers=3, blur=3)   # 불씨 핵의 빛
+    f.wash(CX - 4, CY + 58, 26, 24, (250, 196, 96), alpha=230, layers=3, blur=3)   # 핵의 빛
     f.wash(CX - 50, CY - 62, 30, 20, WHITE, alpha=220, layers=2, blur=2)    # 윤기
     sh.masked(f, bg.poly_mask((W, H), body))
     surface = [(x, CY + 6 + 7 * math.sin((x - CX) / 13)) for x in range(CX - 104, CX + 108, 4)]
     sh.stroke(surface, 2.6, tuple(int(c * 0.75) for c in RED), 230, amp=0.4)   # 출렁이는 수면
-    # 불씨 핵: 다이아몬드 모양 결정
+    # 핵: 다이아몬드 모양 결정
     kx, ky = CX - 4, CY + 58
     gem = [(kx, ky - 26), (kx + 18, ky), (kx, ky + 24), (kx - 18, ky)]
     cut.filled(sh, gem, (255, 226, 150), 245, WHITE, 924, width=2.8)
@@ -194,11 +212,80 @@ def flame_arm():
     return sh.result()
 
 
+# ================================================================ 0-4 운반자 탑
+TW, TH = 300, 400
+TOWER = (   # (이름, 색, 가운데 y, 반지름) 아래부터. 칸 가운데는 monsters.json part.center 와 같다
+    ('red', RED, 318, 66),
+    ('green', GREEN, 205, 54),
+    ('blue', BLUE, 108, 46),
+)
+TX = 150
+
+
+def blob(cx, cy, r, squash=1.0):
+    """운반자 몸 (아래가 살짝 처지고 물결진다). squash < 1 이면 위아래로 눌린다."""
+    return [(cx + math.cos(a) * r * (1 + 0.04 * math.sin(3 * a)),
+             cy + math.sin(a) * r * squash * (1 if math.sin(a) < 0 else 1.06) + (5 * math.sin(a * 5) if math.sin(a) > 0.5 else 0))
+            for a in [2 * math.pi * i / 72 for i in range(72)]]
+
+
+def tower_piece(i):
+    name, color, cy, r = TOWER[i]
+    sh = Sheet(TW, TH, seed=1001 + i * 10)
+    sh.line = PLUM
+    cx = TX
+    top = i == len(TOWER) - 1
+    if top:   # 맨 위만 운반자처럼 작은 날개
+        for d in (-1, 1):
+            wing = bezier((cx + d * 26, cy - 26), (cx + d * 74, cy - 66), (cx + d * 80, cy - 8), (cx + d * 38, cy - 4), 20)
+            cut.filled(sh, wing, (240, 236, 250), 225, None, 1002 + d, width=2.8)
+    body = blob(cx, cy, r, 0.9 if not top else 1.0)
+    f = Sheet(TW, TH, seed=1003 + i * 10)
+    f.fill_poly(body, BODY, 250)
+    f.wash(cx, cy + r * 0.42, r * 0.88, r * 0.5, color, alpha=255, layers=3, blur=3)   # 배 속에 담긴 색
+    f.wash(cx + r * 0.2, cy + r * 0.24, r * 0.36, r * 0.2, color, alpha=200, layers=2, blur=2)
+    f.wash(cx - r * 0.36, cy - r * 0.48, r * 0.28, r * 0.18, WHITE, alpha=220, layers=2, blur=2)    # 윤기
+    sh.masked(f, bg.poly_mask((TW, TH), body))
+    surface = [(x, cy + r * 0.08 + 3.5 * math.sin((x - cx) / 7)) for x in range(int(cx - r * 0.86), int(cx + r * 0.9), 4)]
+    sh.stroke(surface, 2.2, tuple(int(c * 0.75) for c in color), 230, amp=0.4)   # 출렁이는 수면
+    sh.stroke(body + [body[0]], 3.8)
+    # 얼굴 (왼쪽을 본다)
+    ey = cy - r * 0.32
+    if i == 0:   # 맨 아래: 위를 떠받치느라 질끈 감은 눈 > <, 꾹 다문 입
+        for ex, d in ((cx - 30, 1), (cx + 4, -1)):
+            sh.stroke([(ex - 7 * d, ey - 6), (ex + 3 * d, ey), (ex - 7 * d, ey + 6)], 2.8, amp=0.2)
+        sh.stroke([(cx - 20, ey + 20), (cx - 6, ey + 20)], 2.6, amp=0.3)
+        for x, y in ((cx + 30, ey - 12), (cx + 38, ey - 2)):   # 땀방울
+            ink_drop(sh, x, y, 4, (166, 204, 242), 1009 + int(x), 1.6)
+    else:
+        for ex in (cx - 26, cx + 2):
+            sh.wash(ex, ey, 5, 6, (44, 34, 58), alpha=255, layers=1, blur=0.6)
+            sh.wash(ex - 1.5, ey - 2.5, 1.6, 1.6, WHITE, alpha=255, layers=1, blur=0.2)
+        if top:   # 맨 위: 신이 나서 웃는 입
+            sh.stroke(bezier((cx - 18, ey + 12), (cx - 14, ey + 20), (cx - 6, ey + 20), (cx - 2, ey + 12), 8), 2.4)
+        else:     # 가운데: 새침한 입
+            sh.stroke(bezier((cx - 17, ey + 15), (cx - 13, ey + 11), (cx - 7, ey + 11), (cx - 3, ey + 15), 8), 2.4)
+    for ex in (cx - 38, cx + 14):
+        sh.wash(ex, ey + 10, 6, 3.5, (248, 170, 180), alpha=170, layers=1, blur=1.5)
+    if not top:   # 위 칸을 떠받치는 짧은 두 손 (위 칸 아래쪽 양옆에)
+        up = TOWER[i + 1]
+        for d in (-1, 1):
+            hx, hy = cx + d * (up[3] * 0.82), up[2] + up[3] * 0.62
+            arm = [(cx + d * r * 0.72, cy - r * 0.42), (cx + d * r * 0.84, cy - r * 0.7), (hx + d * 2, hy + 8)]
+            sh.stroke(arm, 11, BODY, 255, amp=0.3)
+            sh.stroke(arm, 2.4, PLUM, 220, amp=0.4)
+            hand = [(hx + math.cos(a) * 9, hy + math.sin(a) * 8) for a in [2 * math.pi * k / 24 for k in range(24)]]
+            cut.filled(sh, hand, BODY, 250, None, 1005 + d, width=2.6)
+    return sh.result()
+
+
 def main():
-    save(wings(), 'ember_wings.png')
-    save(vine(), 'ember_vine.png')
-    save(flame_arm(), 'ember_flame.png')
-    save(core(), 'ember_core.png')
+    for i, (name, *_rest) in enumerate(TOWER):
+        save(tower_piece(i), f'tower_{name}.png')
+    save(wings(), 'chief_wings.png')
+    save(vine(), 'chief_vine.png')
+    save(flame_arm(), 'chief_flame.png')
+    save(core(), 'chief_core.png')
 
 if __name__ == '__main__':
     main()
