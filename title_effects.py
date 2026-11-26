@@ -3,7 +3,6 @@ import math
 import random
 
 import game_framework
-import sound
 from assets import image, folder
 
 LIGHT_COLORS = ('pearl', 'sky', 'lavender', 'gold', 'pink')       # 빛 입자·붓자국
@@ -231,7 +230,6 @@ class InkSplash:
         color = random.choice(INK_COLORS)
         self.image = image('common', f'ink_splat_{color}_{random.randint(0, 1)}.png')
         self.x, self.y = x, y
-        sound.sfx('drop', 0.7)   # 톡
         self.size = random.uniform(120, 160)
         self.rot = random.uniform(0, 2 * math.pi)
         self.flip = random.choice(('', 'h'))

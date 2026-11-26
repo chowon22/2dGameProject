@@ -23,6 +23,12 @@ rng = np.random.default_rng(7)
 
 
 # ================================================================ 기본 도구
+def reseed(name):
+    """소리마다 잡음 씨앗을 따로: 한 소리를 고쳐도 다른 소리의 잡음 결이 바뀌지 않게."""
+    global rng
+    rng = np.random.default_rng(sum(ord(c) * (i + 1) for i, c in enumerate(name)))
+
+
 def save(x, rate, *path, peak=0.85):
     """peak: 가장 큰 소리 크기 (소리마다 달라서 버튼 딸깍이 폭발만큼 크지 않게)."""
     p = os.path.join(OUT, *path)
@@ -192,15 +198,21 @@ def sfx_all():
 
     # ---- 화면
     tick = sweep(2200, 1500, 0.04, sr) * np.exp(-t(0.04) / 0.008)
-    S['click'] = mix(tick * 0.7, filt(noise(0.02, sr), sr, 2000, 6000) * np.exp(-t(0.02) / 0.004) * 0.3,
-                     music_box(midi('E6'), 0.25, sr, 0.25))
+    # 버튼: 둥근 '뽁' 하나 (살짝 올라가는 음 + 아래 받침, 꼬리 없이 짧게)
+    pt = t(0.09)
+    pok = np.sin(2 * np.pi * np.cumsum(np.interp(pt, [0, 0.025, 0.09], [520, 900, 860])) / sr)
+    S['click'] = (pok * np.exp(-pt / 0.03) + 0.25 * np.sin(2 * np.pi * 2 * np.cumsum(np.interp(pt, [0, 0.025, 0.09], [520, 900, 860])) / sr) * np.exp(-pt / 0.012)
+                  + 0.35 * np.sin(2 * np.pi * 210 * pt) * np.exp(-pt / 0.02)) * np.minimum(1, pt / 0.002)
     S['drop'] = mix(sweep(1300, 480, 0.09, sr) * np.exp(-t(0.09) / 0.03),
                     np.concatenate([np.zeros(int(0.05 * sr)), sweep(1600, 900, 0.05, sr) * np.exp(-t(0.05) / 0.015) * 0.4])) * 0.6
+    reseed('brush')
     b = filt(noise(0.32, sr), sr, 900, 5500)
     S['brush'] = b * np.sin(np.pi * t(0.32) / 0.32) ** 1.5 * (1 + 0.25 * np.sin(2 * np.pi * 18 * t(0.32))) * 0.5
     S['undo'] = S['brush'][::-1][:int(0.22 * sr)] * np.linspace(1, 0.2, int(0.22 * sr))
+    reseed('save')
     S['save'] = reverb(mix(music_box(midi('G5'), 0.6, sr), np.concatenate([np.zeros(int(0.11 * sr)),
                                                                              music_box(midi('C6'), 0.9, sr)])), sr, 0.8, 0.2)
+    reseed('delete')
     crump = np.zeros(int(0.35 * sr))
     for k in range(9):
         s = int(rng.uniform(0, 0.28) * sr)
@@ -209,28 +221,35 @@ def sfx_all():
     S['delete'] = crump * 0.6
     boop = lambda f: sweep(f, f * 0.85, 0.12, sr) * env(int(0.12 * sr), sr, 0.005, 0.08, 0.3, 0.03)  # noqa: E731
     S['deny'] = mix(boop(330), np.concatenate([np.zeros(int(0.14 * sr)), boop(280)])) * 0.6
+    reseed('confirm')
     S['confirm'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.07 * sr)), marimba(midi(n), 0.6, sr, 0.8)])
                                 for i, n in enumerate(('C5', 'E5', 'G5', 'C6'))]), sr, 0.9, 0.2)
     S['select'] = marimba(midi('E5'), 0.35, sr, 0.7)
     S['place'] = mix(sweep(380, 760, 0.07, sr) * np.exp(-t(0.07) / 0.03), tick * 0.3) * 0.7
+    reseed('page')
     paper = filt(noise(0.2, sr), sr, 1200, 7000)
     S['page'] = paper * (np.exp(-((t(0.2) - 0.04) / 0.025) ** 2) + 0.6 * np.exp(-((t(0.2) - 0.13) / 0.03) ** 2)) * 0.6
 
     # ---- 전투
+    reseed('swing')
     w = filt(noise(0.24, sr), sr, 500, 4000)
     sweep_f = np.interp(t(0.24), [0, 0.24], [700, 2600])
     S['swing'] = w * np.sin(np.pi * t(0.24) / 0.24) ** 2 * 0.45 + 0.15 * np.sin(2 * np.pi * np.cumsum(sweep_f) / sr) * np.sin(np.pi * t(0.24) / 0.24) ** 4
     thud = sweep(170, 55, 0.16, sr) * np.exp(-t(0.16) / 0.05)
+    reseed('hit')
     slap = filt(noise(0.05, sr), sr, 600, 5000) * np.exp(-t(0.05) / 0.01)
     S['hit'] = mix(thud, slap * 0.6)
     S['crit'] = mix(S['hit'], np.concatenate([np.zeros(int(0.02 * sr)), bell(midi('A6'), 0.5, sr, 0.35)]))
     twang = np.sin(2 * np.pi * 220 * t(0.3) + 3 * np.sin(2 * np.pi * 12 * t(0.3)) * np.exp(-t(0.3) / 0.05)) * np.exp(-t(0.3) / 0.08)
     S['shoot'] = mix(twang * 0.6, S['swing'][:int(0.18 * sr)] * 0.6)
+    reseed('miss')
     S['miss'] = filt(noise(0.2, sr), sr, 2000, 8000) * np.sin(np.pi * t(0.2) / 0.2) ** 2 * 0.4
     tok = (np.sin(2 * np.pi * 880 * t(0.12)) + 0.5 * np.sin(2 * np.pi * 1870 * t(0.12))) * np.exp(-t(0.12) / 0.025)
+    reseed('guard')
     S['guard'] = reverb(mix(tok * 0.6, np.concatenate([np.zeros(int(0.03 * sr)), music_box(midi('E6'), 0.5, sr, 0.25)])), sr, 0.6, 0.2)
     honk = lambda f0, f1: sweep(f0, f1, 0.13, sr, 'lin') * env(int(0.13 * sr), sr, 0.01, 0.1, 0.5, 0.04)  # noqa: E731
     S['taunt'] = mix(honk(300, 420) * 0.6, np.concatenate([np.zeros(int(0.15 * sr)), honk(380, 560) * 0.6]))
+    reseed('support')
     S['support'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.06 * sr)), music_box(midi(n), 0.7, sr, 0.6)])
                                 for i, n in enumerate(('C6', 'E6', 'G6', 'C7'))],
                               filt(noise(0.5, sr), sr, 6000, 12000) * np.exp(-t(0.5) / 0.15) * 0.15), sr, 1.0, 0.3)
@@ -238,10 +257,13 @@ def sfx_all():
     S['move'] = mix(hop * 0.5, np.concatenate([np.zeros(int(0.3 * sr)), thud[:int(0.08 * sr)] * 0.4]))
     ct = t(0.9)
     rise = np.sin(2 * np.pi * np.cumsum(np.interp(ct, [0, 0.9], [180, 760])) / sr) * (0.6 + 0.4 * np.sin(2 * np.pi * 14 * ct))
+    reseed('charge')
     S['charge'] = reverb(mix(rise * (ct / 0.9) * 0.4, filt(noise(0.9, sr), sr, 800, 6000) * (ct / 0.9) ** 2 * 0.3), sr, 0.8, 0.25)
     boom = sweep(90, 32, 0.8, sr) * np.exp(-t(0.8) / 0.25)
+    reseed('blast')
     S['blast'] = reverb(mix(boom, filt(noise(0.7, sr), sr, 60, 2500) * np.exp(-t(0.7) / 0.18) * 0.7,
                             bell(midi('E5'), 0.8, sr, 0.25)), sr, 1.4, 0.3)
+    reseed('burn')
     cr = np.zeros(int(0.5 * sr))
     for k in range(26):
         s = int(rng.uniform(0, 0.46) * sr)
@@ -249,20 +271,27 @@ def sfx_all():
         cr[s:s + len(pop)] += pop
     S['burn'] = mix(cr * 0.6, filt(noise(0.5, sr), sr, 200, 1200) * np.sin(np.pi * t(0.5) / 0.5) * 0.25)
     vt = t(0.4)
+    reseed('bind')
     S['bind'] = np.sin(2 * np.pi * np.cumsum(140 + 40 * np.sin(2 * np.pi * 9 * vt)) / sr) * np.sin(np.pi * vt / 0.4) * 0.5 \
         + filt(noise(0.4, sr), sr, 300, 2000) * np.sin(np.pi * vt / 0.4) * 0.2
     S['weak'] = filt(sweep(620, 220, 0.45, sr) * env(int(0.45 * sr), sr, 0.02, 0.3, 0.4, 0.1), sr, 0, 2500) * 0.6
+    reseed('ink')
     S['ink'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.05 * sr)), sweep(f, f * 1.6, 0.07, sr) * np.exp(-t(0.07) / 0.03) * 0.5])
                             for i, f in enumerate((700, 950, 1250))]), sr, 0.6, 0.2)
+    reseed('break')
     S['break'] = mix(thud * 0.8, S['delete'] * 0.8, filt(noise(0.3, sr), sr, 100, 1500) * np.exp(-t(0.3) / 0.1) * 0.4)
     S['sink'] = mix(sweep(110, 38, 0.4, sr) * np.exp(-t(0.4) / 0.12), slap * 0.4)
     chord = mix(*[music_box(midi(n), 1.4, sr, 0.5) for n in ('C5', 'E5', 'G5', 'B5')])
+    reseed('reveal')
     S['reveal'] = reverb(mix(chord, filt(noise(1.0, sr), sr, 3000, 11000) * (t(1.0) / 1.0) * np.exp(-t(1.0) / 0.6) * 0.2), sr, 1.4, 0.35)
+    reseed('splash')
     spl = filt(noise(0.35, sr), sr, 700, 6000) * np.exp(-t(0.35) / 0.08) * 0.5
     S['splash'] = mix(spl, S['drop'] * 0.8)
+    reseed('win')
     S['win'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.12 * sr)), music_box(midi(n), 1.6, sr, 0.8)])
                             for i, n in enumerate(('C5', 'E5', 'G5', 'C6', 'E6'))],
                           np.concatenate([np.zeros(int(0.5 * sr)), pad([midi('C4'), midi('E4'), midi('G4')], 1.8, sr, 0.5)])), sr, 1.5, 0.3)
+    reseed('lose')
     S['lose'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.28 * sr)), music_box(midi(n), 1.4, sr, 0.7)])
                              for i, n in enumerate(('E5', 'C5', 'A4', 'E4'))],
                            np.concatenate([np.zeros(int(0.3 * sr)), pad([midi('A3'), midi('C4'), midi('E4')], 1.9, sr, 0.45)])), sr, 1.5, 0.3)
@@ -271,7 +300,7 @@ def sfx_all():
 
 
 LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
-    'click': 0.32, 'drop': 0.28, 'brush': 0.3, 'undo': 0.28, 'page': 0.38, 'select': 0.38, 'place': 0.4,
+    'click': 0.36, 'drop': 0.28, 'brush': 0.3, 'undo': 0.28, 'page': 0.38, 'select': 0.38, 'place': 0.4,
     'deny': 0.42, 'save': 0.5, 'confirm': 0.55, 'delete': 0.42,
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
@@ -434,6 +463,7 @@ def song_boss():
 
 def bgm_all():
     for name, fn in (('title', song_title), ('prepare', song_prepare), ('battle', song_battle), ('boss', song_boss)):
+        reseed(name)
         save(fn(), BGM_RATE, 'bgm', name + '.wav', peak=0.62)   # 배경음은 효과음 아래에 깔리게
 
 
