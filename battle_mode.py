@@ -17,7 +17,8 @@
 - 도망가기: 그때까지 받은 잉크만 가지고 스테이지 고르기로
 - 부위 보스 (battle.py): 부위 그림(같은 크기 도화지)을 BOSS_AT 에 겹쳐 그린다. 부위마다 따로 흐려지고 사라지며,
   체력바·누르는 곳은 부위마다 (monsters.json part: point·hit). 팔·날개는 어깨(pivot)를 축으로 휘두른다.
-  핵은 팔이 남아 있으면 '잠김', 팔을 다 없애면 '핵이 드러났다!'. 핵이 쓰러지면 남은 부위도 무너지며 잉크를 쏟는다
+  핵은 팔이 남아 있으면 '잠김', 팔을 다 없애면 '핵이 드러났다!'. 핵이 쓰러지면 남은 부위도 무너지며 잉크를 쏟는다.
+  탑(0-4)은 칸마다 발밑을 축으로 기우뚱하고, 아래 칸이 쓰러지면 위 칸들이 툭 떨어져 내려앉는다 (update_tower)
 """
 import math
 
@@ -71,6 +72,8 @@ BOSS_AT = (900, 300)                       # 부위 보스 도화지 가운데
 BOSS_GROUND = 112                          # 보스 그림자 y
 BIND_COLOR = (80, 150, 80)
 SPLASH_FROM = (420, 120)                   # 물방울이 날아가기 시작하는 날개 끝 (보스 도화지 PIL 좌표)
+TOWER_FALL = 2400                          # 탑 칸이 내려앉을 때 떨어지는 가속도 (px/초²)
+TOWER_SWAY = 0.35                          # 탑 칸은 쌓여 있어서 덜 기우뚱한다 (팔·날개 대비)
 
 stage_id = None
 battle_state = None                        # battle.Battle
@@ -105,9 +108,27 @@ def view_of(f):
 
 
 def part_xy(v, px, py):
-    """보스 도화지(PIL) 좌표 → 화면 좌표."""
+    """보스 도화지(PIL) 좌표 → 화면 좌표 (탑 칸은 내려앉은 만큼 아래로)."""
     img = v['layer']
-    return BOSS_AT[0] - img.w / 2 + px, BOSS_AT[1] + img.h / 2 - py
+    return BOSS_AT[0] - img.w / 2 + px, BOSS_AT[1] + img.h / 2 - py + v.get('drop', 0.0)
+
+
+def update_tower(dt):
+    """탑 칸: 아래 칸이 쓰러지면 지금 높이(battle.level)의 칸 자리로 툭 떨어져 내려앉는다. 체력바·누르는 곳도 따라간다."""
+    pieces = sorted((v for v in views if v.get('part', {}).get('center')), key=lambda v: v['f'].stack)
+    for v in pieces:
+        f = v['f']
+        if f.alive:
+            below = pieces[battle_state.level(f)]['part']['center'][1]
+            v['fall_to'] = v['part']['center'][1] - below          # 화면에서 내려갈 거리 (음수)
+        goal = v.get('fall_to', 0.0)
+        if v.get('drop', 0.0) > goal:                                # 떨어진다 (점점 빠르게)
+            v['fall_v'] = v.get('fall_v', 0.0) + TOWER_FALL * dt
+            v['drop'] = max(goal, v.get('drop', 0.0) - v['fall_v'] * dt)
+            if v['drop'] == goal:
+                v['fall_v'] = 0.0
+                v['shake'] = HIT_FLASH * 0.6                          # 쿵 하고 닿는다
+        v['x'], v['y'] = part_xy(v, *v['part']['point'])
 
 
 def part_box(v):
@@ -467,6 +488,8 @@ def show_hit(a, r):
         pv = view_of(p)
         popups.append(['무너졌다!', pv['x'], pv['y'] + 140, 1.2, SOFT])
         collect(p, pv)
+    if r.get('sunk'):   # 탑 위 칸들이 내려앉는다 (update_tower 가 떨어뜨린다)
+        popups.append(['탑이 내려앉는다!', tv['x'], tv['y'] + 200, 1.4, SOFT])
 
 
 def collect(enemy, tv):
@@ -531,6 +554,7 @@ def update():
         v['shake'] = max(0.0, v.get('shake', 0.0) - dt)
         if not v['f'].alive:
             v['dead_t'] += dt
+    update_tower(dt)
     for p in popups:
         p[2] += 40 * dt
         p[3] -= dt
@@ -678,6 +702,8 @@ def part_angle(v):
         a += 0.3 * math.sin(u * math.pi * 4) * (1 - u) if wing else swing(u)   # 날개는 퍼덕퍼덕
     if v.get('shake'):
         a += 0.06 * math.sin(v['shake'] * 60)
+    if f.stack is not None:   # 탑 칸: 발밑을 축으로 기우뚱 (뒤로 젖혔다가 앞으로 박치기)
+        a *= TOWER_SWAY
     return a
 
 
@@ -685,7 +711,7 @@ def draw_part(v, alpha):
     """부위 보스의 한 부위: 도화지 가운데를 BOSS_AT 에 두고, 어깨(pivot)를 축으로 돌려 그린다."""
     img = v['layer']
     bob = 4 * math.sin(t * 1.6)
-    cx, cy = BOSS_AT[0], BOSS_AT[1] + bob
+    cx, cy = BOSS_AT[0], BOSS_AT[1] + bob + v.get('drop', 0.0)
     if v['f'].core and v.get('shake'):
         cx += math.sin(v['shake'] * 60) * 6
     a = part_angle(v)
@@ -704,7 +730,11 @@ def draw_boss():
     parts = sorted((v for v in views if 'part' in v), key=lambda v: v['z'])
     if not parts:
         return
-    bg['shadow'].draw(BOSS_AT[0] + 10, BOSS_GROUND, 260, 34)
+    tower = any(v['f'].stack is not None for v in parts)
+    if tower:   # 탑: 밑동 아래 좁은 그림자
+        bg['shadow'].draw(BOSS_AT[0], BOSS_AT[1] - parts[0]['layer'].h / 2 + 18, 170, 26)
+    else:
+        bg['shadow'].draw(BOSS_AT[0] + 10, BOSS_GROUND, 260, 34)
     for v in parts:
         a = opacity(v)
         if a > 0:
