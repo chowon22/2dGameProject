@@ -5,7 +5,7 @@
   "carrier_big": {"name": "커다란 운반자", "image": ["cutscene", "carrier_red.png"], "scale": 1.5, "element": "fire", "hp": 180, "atk": 11, "speed": 3, "drop": {"red": 60, "black": 120}},
   "ember_flame": {"name": "불꽃 팔", "image": ["boss", "ember_flame.png"], "element": "fire", "hp": 110, "atk": 13, "speed": 4,
                   "attack": "flame", "boss": "ember", "guard": true, "drop": {"red": 40, "black": 40},
-                  "part": {"z": 1, "pivot": [200, 185], "point": [86, 178], "hit": [20, 0, 200, 178]}},
+                  "part": {"z": 1, "pivot": [200, 185], "point": [62, 204], "hit": [20, 0, 200, 204]}},
   "ember_vine": {"name": "덩굴 팔", "image": ["boss", "ember_vine.png"], "element": "grass", "hp": 120, "atk": 9, "speed": 3,
                  "attack": "vine", "boss": "ember", "guard": true, "drop": {"green": 40, "black": 40},
                  "part": {"z": 0, "pivot": [210, 285], "point": [92, 352], "hit": [0, 250, 180, 352]}},

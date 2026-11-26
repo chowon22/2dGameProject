@@ -15,6 +15,9 @@
 - 잉크: 몬스터를 쓰러뜨리는 그 순간 떨어뜨린 잉크를 바로 받는다 (지거나 도망가도 받은 건 그대로)
 - 끝: 승리면 다음 스테이지가 열리고, 처음 깬 스테이지면 첫 클리어 보너스 잉크를 더 받는다. 돌아가기 → 스테이지 고르기
 - 도망가기: 그때까지 받은 잉크만 가지고 스테이지 고르기로
+- 부위 보스 (battle.py): 부위 그림(같은 크기 도화지)을 BOSS_AT 에 겹쳐 그린다. 부위마다 따로 흐려지고 사라지며,
+  체력바·누르는 곳은 부위마다 (monsters.json part: point·hit). 팔·날개는 어깨(pivot)를 축으로 휘두른다.
+  핵은 팔이 남아 있으면 '잠김', 팔을 다 없애면 '핵이 드러났다!'. 핵이 쓰러지면 남은 부위도 무너지며 잉크를 쏟는다
 """
 import math
 
@@ -64,6 +67,10 @@ HIT_FLASH = 0.3                            # 맞는 순간 흔들리며 흐려�
 HP_BAR_W, HP_BAR_H = 84, 12                # 발밑 체력바 크기
 HP_BACK = (236, 228, 240)                  # 체력바 빈 칸
 HP_HIGH, HP_MID, HP_LOW = (96, 186, 104), (226, 184, 64), (214, 82, 72)
+BOSS_AT = (900, 300)                       # 부위 보스 도화지 가운데
+BOSS_GROUND = 112                          # 보스 그림자 y
+BIND_COLOR = (80, 150, 80)
+SPLASH_FROM = (420, 120)                   # 물방울이 날아가기 시작하는 날개 끝 (보스 도화지 PIL 좌표)
 
 stage_id = None
 battle_state = None                        # battle.Battle
@@ -97,10 +104,32 @@ def view_of(f):
     return next(v for v in views if v['f'] is f)
 
 
+def part_xy(v, px, py):
+    """보스 도화지(PIL) 좌표 → 화면 좌표."""
+    img = v['layer']
+    return BOSS_AT[0] - img.w / 2 + px, BOSS_AT[1] + img.h / 2 - py
+
+
+def part_box(v):
+    """부위를 누르는 곳 (화면 x1, y1, x2, y2)."""
+    x1, y1, x2, y2 = v['part']['hit']
+    (ax, ay), (bx, by) = part_xy(v, x1, y2), part_xy(v, x2, y1)
+    return ax, ay, bx, by
+
+
+def box_area(b):
+    return (b[2] - b[0]) * (b[3] - b[1])
+
+
 def view_at(mx, my):
+    parts = [v for v in views if 'part' in v and v['f'].alive]
+    for v in sorted(parts, key=lambda v: box_area(part_box(v))):   # 겹치면 작은 부위(팔)부터
+        x1, y1, x2, y2 = part_box(v)
+        if x1 <= mx <= x2 and y1 <= my <= y2:
+            return v
     best = None
     for v in views:
-        if not v['f'].alive:
+        if not v['f'].alive or 'part' in v:
             continue
         if abs(mx - v['x']) <= 52 and v['y'] - 10 <= my <= v['y'] + 110:
             if best is None or v['y'] < best['y']:   # 가까운 줄(아래)이 앞
@@ -133,6 +162,12 @@ def make_views():
     for e in stages.enemies(stage_id):
         f = battle.Fighter('enemy', e['slot'], e, e)
         enemies.append(f)
+        if e['part']:   # 부위 보스: 도화지를 겹쳐 그리고, 체력바는 부위 자리(point)에
+            v = {'f': f, 'layer': image(*e['image']), 'part': e['part'], 'z': e['part']['z'],
+                 'name': e['name'], 'dead_t': 0.0}
+            v['x'], v['y'] = part_xy(v, *e['part']['point'])
+            views.append(v)
+            continue
         x, y = spot('enemy', e['slot'])
         views.append({'f': f, 'x': x, 'y': y, 'img': image(*e['image']), 'k': MONSTER_SCALE * e['scale'],
                       'name': e['name'], 'dead_t': 0.0})
@@ -325,6 +360,10 @@ def click(mx, my):
         sk = skill if mode == 'attack' else 'basic'   # 버튼 없이 적을 누르면 공격(평타)
         if battle_state.can_hit(f, g, sk):
             commit(f, 'attack' if sk == 'basic' else 'skill', g, sk)
+        elif g.locked:
+            popups.append(['팔을 먼저 없애야 핵을 칠 수 있어요', v['x'], v['y'] + 140, 1.4, SOFT])
+        elif g.slot not in battle.FRONT:
+            popups.append(['뒷줄은 원딜만 닿아요', v['x'], v['y'] + 140, 1.2, SOFT])
         else:
             popups.append(['가까운 앞줄 적만 칠 수 있어요', v['x'], v['y'] + 140, 1.2, SOFT])
     elif g.side == f.side and f.role == 'support' and mode in ('support', None):
@@ -380,12 +419,21 @@ def apply_hit():
     """행동 연출 한가운데: 실제로 피해·치료·수비를 넣고 글씨를 띄운다."""
     a = anim
     av = view_of(a['actor'])
+    locked = [c for c in battle_state.enemies if c.core and c.alive and c.locked]
     r = battle_state.execute(a['act'])
+    for c in locked:   # 이번에 팔이 다 없어졌다
+        if c.alive and not c.locked:
+            cv = view_of(c)
+            popups.append(['핵이 드러났다!', cv['x'], cv['y'] + 200, 1.6, (220, 140, 40)])
     if r['kind'] == 'defend':
         popups.append(['수비!', av['x'], av['y'] + 120, 0.9, GUARD])
         return
     if r['kind'] == 'taunt':
         popups.append(['도발! 나를 쳐라!', av['x'], av['y'] + 120, 1.1, TAUNT_COLOR])
+        return
+    if r['kind'] == 'area':   # 닿는 상대 모두
+        for h in r['hits']:
+            show_hit(a, h)
         return
     if r.get('miss'):   # 노린 칸이 비었다
         x, y = target_xy(a)
@@ -395,18 +443,30 @@ def apply_hit():
     if r['kind'] == 'support':
         popups.append([f'+{r["healed"]}  힘 보태기!', tv['x'], tv['y'] + 120, 1.0, (70, 150, 100)])
         return
+    show_hit(a, r)
+
+
+def show_hit(a, r):
+    """맞은 유닛을 흔들고 피해·상성·묶임 글씨를 띄운다. 몬스터·부위를 쓰러뜨렸으면 잉크를 받는다."""
+    tv = view_of(r['target'])
     tv['shake'] = HIT_FLASH
     popups.append([f'-{r["dmg"]}', tv['x'], tv['y'] + 110, 1.0, (210, 70, 80)])
     if a['act'].get('lured'):
         popups.append(['도발에 끌려왔다!', tv['x'], tv['y'] + 170, 1.0, TAUNT_COLOR])
-    if a['target'].defending or battle_state.taunting(a['target']):
+    if r.get('bound'):
+        popups.append(['덩굴에 묶였다!', tv['x'], tv['y'] + 170, 1.2, BIND_COLOR])
+    if r['target'].defending or battle_state.taunting(r['target']):
         popups.append(['막았다!', tv['x'], tv['y'] + 140, 1.0, GUARD])
     elif r['mul'] > 1:
         popups.append(['상성이 좋아요!', tv['x'], tv['y'] + 140, 1.0, (220, 140, 40)])
     elif r['mul'] < 1:
         popups.append(['상성이 나빠요…', tv['x'], tv['y'] + 140, 1.0, SOFT])
-    if a['target'].side == 'enemy' and r['killed']:
-        collect(a['target'], tv)
+    if r['target'].side == 'enemy' and r['killed']:
+        collect(r['target'], tv)
+    for p in r.get('fallen', []):   # 핵이 쓰러져 함께 무너진 부위
+        pv = view_of(p)
+        popups.append(['무너졌다!', pv['x'], pv['y'] + 140, 1.2, SOFT])
+        collect(p, pv)
 
 
 def collect(enemy, tv):
@@ -504,7 +564,7 @@ def offset(v):
     elif anim and anim['actor'] is v['f'] and anim['kind'] == 'taunt':   # 두 번 콩콩
         u = min(1.0, anim['t'] / anim['dur'])
         dy = abs(math.sin(u * math.pi * 2)) * 12
-    elif anim and anim['actor'] is v['f'] and anim['kind'] in ('attack', 'enemy'):
+    elif anim and anim['actor'] is v['f'] and anim['kind'] in ('attack', 'enemy') and 'part' not in v:   # 부위는 제자리에서 휘두른다
         tx, ty = target_xy(anim)
         k = math.sin(min(1.0, anim['t'] / anim['dur']) * math.pi) * LUNGE
         dx, dy = (tx - v['x']) * k, (ty - v['y']) * k
@@ -551,7 +611,8 @@ def draw_fighter(v):
         return
     dx, dy = offset(v)
     x, y = v['x'] + dx, v['y'] + dy
-    bg['shadow'].draw(x, y - 2, 90, 16)
+    if 'part' not in v:   # 부위 그림은 draw_boss 가 먼저 다 그린다 (여기서는 체력바·글씨만)
+        bg['shadow'].draw(x, y - 2, 90, 16)
     actor = battle_state.planner() if planning() else None
     if f is actor or (hover is v and valid_pick(actor, v)):
         image('draw', 'spot_on.png').draw(x, y)
@@ -561,7 +622,11 @@ def draw_fighter(v):
         text.draw('도발 중', x, y + 150, 18, TAUNT_COLOR, 'c')
     elif f.defending and f.alive:
         text.draw('수비 중', x, y + 150, 18, GUARD, 'c')
-    if 'rig' in v:
+    elif f.bound >= battle_state.round and f.alive:
+        text.draw('묶임', x, y + 150, 18, BIND_COLOR, 'c')
+    if 'part' in v:
+        pass
+    elif 'rig' in v:
         if v['rig']:
             if anim and anim['actor'] is f and anim['kind'] in ('attack', 'shoot'):
                 v['rig'].draw(x, y, anim['kind'], anim['t'] / anim['dur'], a)
@@ -578,6 +643,8 @@ def draw_fighter(v):
     if f.alive:
         draw_hp_bar(x, y - 18, f.hp / f.max_hp)
         elem = stats.ELEMENT_NAMES.get(f.element) if f.element else ''
+        if f.locked:
+            elem += ' · 잠김'
         if elem:
             text.draw(elem, x + HP_BAR_W / 2 + 8, y - 18, 18, INK, 'l')
     if f is actor:
@@ -586,6 +653,77 @@ def draw_fighter(v):
         text.draw(plan_text(battle_state.plans[f]), x, y + 136, 18, INK, 'c')
     if hover is v and f.alive:
         text.draw(f'빠르기 {f.speed}', x, y - 40, 16, SOFT, 'c')
+
+
+def swing(u):
+    """부위 휘두르기 각도 (u: 0 → 1): 뒤로 젖혔다가 맞는 순간 앞으로 내리치고 돌아온다."""
+    def ease(k):
+        return k * k * (3 - 2 * k)
+    if u < 0.4:
+        return -0.32 * ease(u / 0.4)
+    if u < 0.55:
+        return -0.32 + 0.56 * ease((u - 0.4) / 0.15)
+    return 0.24 * (1 - ease(min(1.0, (u - 0.55) / 0.45)))
+
+
+def part_angle(v):
+    """부위가 어깨를 축으로 돈 각도 (라디안, 반시계). 숨쉬듯 살랑이다가 칠 때 휘두르고, 맞으면 떨린다."""
+    f = v['f']
+    if f.core:
+        return 0.0
+    wing = f.reach == 'far'
+    a = 0.07 * math.sin(t * 3.2) if wing else 0.035 * math.sin(t * 1.8 + v['z'])
+    if anim and anim['actor'] is f and anim['kind'] == 'enemy':
+        u = min(1.0, anim['t'] / anim['dur'])
+        a += 0.3 * math.sin(u * math.pi * 4) * (1 - u) if wing else swing(u)   # 날개는 퍼덕퍼덕
+    if v.get('shake'):
+        a += 0.06 * math.sin(v['shake'] * 60)
+    return a
+
+
+def draw_part(v, alpha):
+    """부위 보스의 한 부위: 도화지 가운데를 BOSS_AT 에 두고, 어깨(pivot)를 축으로 돌려 그린다."""
+    img = v['layer']
+    bob = 4 * math.sin(t * 1.6)
+    cx, cy = BOSS_AT[0], BOSS_AT[1] + bob
+    if v['f'].core and v.get('shake'):
+        cx += math.sin(v['shake'] * 60) * 6
+    a = part_angle(v)
+    if a:   # 가운데를 축 둘레로 돌린 자리에 같은 각도로 그리면 축을 중심으로 돈다
+        px, py = part_xy(v, *v['part']['pivot'])
+        py += bob
+        dx, dy = cx - px, cy - py
+        cx, cy = px + dx * math.cos(a) - dy * math.sin(a), py + dx * math.sin(a) + dy * math.cos(a)
+    img.opacify(alpha)
+    img.composite_draw(a, '', cx, cy, img.w, img.h)
+    img.opacify(1)
+
+
+def draw_boss():
+    """부위 보스: 그림자 하나, 그 위에 부위 그림을 뒤 부위부터 (체력바·글씨는 다 그린 뒤 draw_fighter 가)."""
+    parts = sorted((v for v in views if 'part' in v), key=lambda v: v['z'])
+    if not parts:
+        return
+    bg['shadow'].draw(BOSS_AT[0] + 10, BOSS_GROUND, 260, 34)
+    for v in parts:
+        a = opacity(v)
+        if a > 0:
+            draw_part(v, a)
+
+
+def draw_splash():
+    """물방울 뿌리기: 날개 끝에서 닿는 아군마다 물방울이 솟았다가 떨어진다 (맞는 순간까지)."""
+    if not anim or anim['kind'] != 'enemy' or anim['done']:
+        return
+    act = anim['act']
+    if act['kind'] != 'skill' or not battle_state.area(act['skill']):
+        return
+    u = min(1.0, anim['t'] / anim['hit'])
+    sx, sy = part_xy(view_of(anim['actor']), *SPLASH_FROM)
+    drop = image('common', 'ink_drop_blue.png')
+    for f in battle_state.targets(anim['actor'], act['skill']):
+        tx, ty = aim_point(view_of(f))
+        drop.draw(sx + (tx - sx) * u, sy + (ty - sy) * u + 120 * 4 * u * (1 - u), 30, 30)
 
 
 def plan_text(p):
@@ -619,7 +757,10 @@ def target_xy(a):
 
 
 def aim_point(v):
-    """화살이 꽂힐 자리: 몸 가운데쯤."""
+    """화살이 꽂힐 자리: 몸 가운데쯤 (부위는 누르는 곳 가운데)."""
+    if 'part' in v:
+        x1, y1, x2, y2 = part_box(v)
+        return (x1 + x2) / 2, (y1 + y2) / 2
     if v.get('img'):
         return v['x'], v['y'] + v['img'].h * v['k'] * 0.45
     return v['x'], v['y'] + 60
@@ -697,9 +838,11 @@ def draw():
     clear_canvas()
     draw_background()
     draw_move_spots()
+    draw_boss()
     for v in sorted(views, key=lambda v: -v['y']):   # 먼 줄(위)부터
         draw_fighter(v)
     draw_arrow()
+    draw_splash()
     for msg, x, y, left, col in popups:
         text.draw(msg, x, y, 30, col, 'c', alpha=min(1.0, left * 2))
     draw_hud()
