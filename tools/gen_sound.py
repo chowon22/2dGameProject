@@ -1,0 +1,442 @@
+"""효과음·배경음 (sound/sfx/*.wav, sound/bgm/*.wav). 모두 numpy 로 합성한다.
+
+손그림 동화 그림체에 맞춰 부드러운 음색만 쓴다: 오르골, 마림바, 피치카토, 따뜻한 패드, 붓·종이·물방울 같은 잡음.
+- 효과음: 44.1kHz 모노. 버튼, 붓질, 전투(휘두르기·맞기·화살·수비·힘 모으기·폭발·화상·묶임·약화·잉크…), 승리·패배
+- 배경음: 22.05kHz 모노, 끊김 없이 반복된다 (끝에서 넘친 소리·잔향은 앞으로 감아 넣는다)
+  title  타이틀·컷씬: 오르골 왈츠 (F 장조, 3/4)
+  prepare 준비·에피소드·유닛·그리기: 마림바 산책 (G 장조)
+  battle 잡몹 전투: A 단조, 통통 튀는 리듬
+  boss   보스 전투: D 단조, 더 빠르고 묵직하게
+
+실행:  python tools/gen_sound.py
+"""
+import math
+import os
+import wave
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, 'sound')
+SFX_RATE, BGM_RATE = 44100, 22050
+rng = np.random.default_rng(7)
+
+
+# ================================================================ 기본 도구
+def save(x, rate, *path, peak=0.85):
+    """peak: 가장 큰 소리 크기 (소리마다 달라서 버튼 딸깍이 폭발만큼 크지 않게)."""
+    p = os.path.join(OUT, *path)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    x = x - np.mean(x)
+    x = x / (np.max(np.abs(x)) or 1.0)
+    x = np.tanh(x * 1.2) / np.tanh(1.2) * peak              # 크기를 맞춘 뒤 꼭대기만 살짝 둥글게
+    fade = min(len(x), int(rate * 0.004))
+    if 'sfx' in path and fade:                                # 끝이 뚝 끊겨 딸깍이지 않게
+        x[-fade:] *= np.linspace(1, 0, fade)
+    data = (x * 32767).astype(np.int16)
+    with wave.open(p, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(data.tobytes())
+    print('saved', '/'.join(path), f'{len(x) / rate:.2f}s')
+
+
+def t_(dur, sr):
+    return np.arange(int(dur * sr)) / sr
+
+
+def midi(n):
+    names = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
+    s = n[0]
+    acc = 1 if '#' in n else -1 if 'b' in n[1:] else 0
+    octave = int(n[-1])
+    return 440.0 * 2 ** ((12 * (octave + 1) + names[s] + acc - 69) / 12)
+
+
+def filt(x, sr, lo=0.0, hi=None, soft=1.3):
+    """FFT 로 대역 거르기 (lo ~ hi Hz, 가장자리는 부드럽게)."""
+    n = len(x)
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(n, 1 / sr)
+    m = np.ones_like(f)
+    if lo:
+        m *= 1 / (1 + (lo / np.maximum(f, 1e-3)) ** (2 * soft))
+    if hi:
+        m *= 1 / (1 + (f / hi) ** (2 * soft))
+    return np.fft.irfft(X * m, n)
+
+
+def noise(dur, sr):
+    return rng.standard_normal(int(dur * sr))
+
+
+def sweep(f0, f1, dur, sr, curve='exp'):
+    """주파수가 f0 → f1 로 바뀌는 사인."""
+    t = t_(dur, sr)
+    u = t / max(dur, 1e-6)
+    f = f0 * (f1 / f0) ** u if curve == 'exp' else f0 + (f1 - f0) * u
+    return np.sin(2 * np.pi * np.cumsum(f) / sr)
+
+
+def env(n, sr, a=0.005, d=0.3, s=0.0, r=0.05, hold=None):
+    """간단한 ADSR (hold 가 있으면 그만큼 s 유지 뒤 r)."""
+    t = np.arange(n) / sr
+    e = np.where(t < a, t / max(a, 1e-6), 1.0)
+    dec = s + (1 - s) * np.exp(-(t - a) / max(d, 1e-6))
+    e = np.where(t < a, e, dec)
+    if hold is not None:
+        e = np.where(t > hold, e * np.exp(-(t - hold) / max(r, 1e-6)), e)
+    tail = int(min(n, r * sr))
+    if tail:
+        e[-tail:] *= np.linspace(1, 0, tail)
+    return e
+
+
+def mix(*parts):
+    n = max(len(p) for p in parts)
+    out = np.zeros(n)
+    for p in parts:
+        out[:len(p)] += p
+    return out
+
+
+def reverb(x, sr, size=1.2, wet=0.25, loop=False):
+    """잔향: 지수로 사라지는 잡음 임펄스를 FFT 로 겹친다. loop 면 원형으로 (끝의 잔향이 앞으로)."""
+    ir_t = t_(size, sr)
+    ir = rng.standard_normal(len(ir_t)) * np.exp(-ir_t / (size / 5.5))
+    ir = filt(ir, sr, 200, 5000)
+    ir[:int(0.012 * sr)] = 0                                  # 앞 잔향이 조금 늦게
+    ir /= np.sqrt(np.sum(ir ** 2))
+    if loop:
+        n = len(x)
+        y = np.fft.irfft(np.fft.rfft(x) * np.fft.rfft(ir, n), n)
+    else:
+        n = len(x) + len(ir)
+        y = np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(ir, n), n)
+        x = np.concatenate([x, np.zeros(len(ir))])
+    return x * (1 - wet) + y * wet * 3.0
+
+
+# ================================================================ 악기
+def music_box(f, dur, sr, vel=1.0):
+    """오르골: 맑은 기음 + 빨리 사라지는 쇳소리 배음."""
+    t = t_(dur, sr)
+    x = (np.sin(2 * np.pi * f * t) * np.exp(-t / 0.9)
+         + 0.35 * np.sin(2 * np.pi * 2 * f * t) * np.exp(-t / 0.35)
+         + 0.18 * np.sin(2 * np.pi * 5.4 * f * t) * np.exp(-t / 0.07)
+         + 0.1 * np.sin(2 * np.pi * 8.9 * f * t) * np.exp(-t / 0.03))
+    return x * np.minimum(1, t / 0.002) * vel
+
+
+def marimba(f, dur, sr, vel=1.0):
+    """마림바: 둥근 나무 소리 (4 배 부근 배음이 톡)."""
+    t = t_(dur, sr)
+    x = (np.sin(2 * np.pi * f * t) * np.exp(-t / 0.45)
+         + 0.3 * np.sin(2 * np.pi * 3.93 * f * t) * np.exp(-t / 0.06)
+         + 0.08 * np.sin(2 * np.pi * 9.8 * f * t) * np.exp(-t / 0.02))
+    return x * np.minimum(1, t / 0.003) * vel
+
+
+def pizz(f, dur, sr, vel=1.0):
+    """피치카토 베이스: 통통."""
+    t = t_(dur, sr)
+    x = np.sin(2 * np.pi * f * t) + 0.4 * np.sin(2 * np.pi * 2 * f * t) * np.exp(-t / 0.05) \
+        + 0.15 * np.sin(2 * np.pi * 3 * f * t) * np.exp(-t / 0.03)
+    return x * np.exp(-t / 0.28) * np.minimum(1, t / 0.004) * vel
+
+
+def bell(f, dur, sr, vel=1.0):
+    """FM 종: 앞소리가 반짝이고 길게 운다."""
+    t = t_(dur, sr)
+    idx = 2.2 * np.exp(-t / 0.25)
+    x = np.sin(2 * np.pi * f * t + idx * np.sin(2 * np.pi * 3.5 * f * t))
+    return x * np.exp(-t / 0.7) * np.minimum(1, t / 0.002) * vel
+
+
+def pad(freqs, dur, sr, vel=1.0):
+    """따뜻한 패드: 살짝 어긋난 배음 사인들, 천천히 들어오고 천천히 빠진다."""
+    t = t_(dur, sr)
+    x = np.zeros(len(t))
+    for f in freqs:
+        for k, a in ((1, 1.0), (2, 0.35), (3, 0.15), (4, 0.06)):
+            for det in (-0.12, 0.12):
+                x += a * np.sin(2 * np.pi * (f * k + det) * t + 0.3 * np.sin(2 * np.pi * 4.5 * t))
+    e = np.minimum(1, t / 0.35) * np.minimum(1, (dur - t) / 0.4)
+    return x * np.clip(e, 0, 1) * vel / len(freqs)
+
+
+def kick(sr, vel=1.0):
+    t = t_(0.28, sr)
+    return sweep(130, 42, 0.28, sr) * np.exp(-t / 0.09) * vel
+
+
+def brush(sr, vel=1.0, dur=0.16):
+    """브러시 스네어: 사악."""
+    x = filt(noise(dur, sr), sr, 1500, 8000)
+    t = t_(dur, sr)
+    return x * np.exp(-t / 0.05) * 0.5 * vel
+
+
+def shaker(sr, vel=1.0):
+    x = filt(noise(0.06, sr), sr, 4000, 10000)
+    t = t_(0.06, sr)
+    return x * np.exp(-t / 0.015) * 0.35 * vel
+
+
+# ================================================================ 효과음
+def sfx_all():
+    sr = SFX_RATE
+    S = {}
+    t = lambda d: t_(d, sr)  # noqa: E731
+
+    # ---- 화면
+    tick = sweep(2200, 1500, 0.04, sr) * np.exp(-t(0.04) / 0.008)
+    S['click'] = mix(tick * 0.7, filt(noise(0.02, sr), sr, 2000, 6000) * np.exp(-t(0.02) / 0.004) * 0.3,
+                     music_box(midi('E6'), 0.25, sr, 0.25))
+    S['drop'] = mix(sweep(1300, 480, 0.09, sr) * np.exp(-t(0.09) / 0.03),
+                    np.concatenate([np.zeros(int(0.05 * sr)), sweep(1600, 900, 0.05, sr) * np.exp(-t(0.05) / 0.015) * 0.4])) * 0.6
+    b = filt(noise(0.32, sr), sr, 900, 5500)
+    S['brush'] = b * np.sin(np.pi * t(0.32) / 0.32) ** 1.5 * (1 + 0.25 * np.sin(2 * np.pi * 18 * t(0.32))) * 0.5
+    S['undo'] = S['brush'][::-1][:int(0.22 * sr)] * np.linspace(1, 0.2, int(0.22 * sr))
+    S['save'] = reverb(mix(music_box(midi('G5'), 0.6, sr), np.concatenate([np.zeros(int(0.11 * sr)),
+                                                                             music_box(midi('C6'), 0.9, sr)])), sr, 0.8, 0.2)
+    crump = np.zeros(int(0.35 * sr))
+    for k in range(9):
+        s = int(rng.uniform(0, 0.28) * sr)
+        burst = filt(noise(0.04, sr), sr, 800, 6000) * np.exp(-t(0.04) / 0.01) * rng.uniform(0.3, 1)
+        crump[s:s + len(burst)] += burst[:len(crump) - s]
+    S['delete'] = crump * 0.6
+    boop = lambda f: sweep(f, f * 0.85, 0.12, sr) * env(int(0.12 * sr), sr, 0.005, 0.08, 0.3, 0.03)  # noqa: E731
+    S['deny'] = mix(boop(330), np.concatenate([np.zeros(int(0.14 * sr)), boop(280)])) * 0.6
+    S['confirm'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.07 * sr)), marimba(midi(n), 0.6, sr, 0.8)])
+                                for i, n in enumerate(('C5', 'E5', 'G5', 'C6'))]), sr, 0.9, 0.2)
+    S['select'] = marimba(midi('E5'), 0.35, sr, 0.7)
+    S['place'] = mix(sweep(380, 760, 0.07, sr) * np.exp(-t(0.07) / 0.03), tick * 0.3) * 0.7
+    paper = filt(noise(0.2, sr), sr, 1200, 7000)
+    S['page'] = paper * (np.exp(-((t(0.2) - 0.04) / 0.025) ** 2) + 0.6 * np.exp(-((t(0.2) - 0.13) / 0.03) ** 2)) * 0.6
+
+    # ---- 전투
+    w = filt(noise(0.24, sr), sr, 500, 4000)
+    sweep_f = np.interp(t(0.24), [0, 0.24], [700, 2600])
+    S['swing'] = w * np.sin(np.pi * t(0.24) / 0.24) ** 2 * 0.45 + 0.15 * np.sin(2 * np.pi * np.cumsum(sweep_f) / sr) * np.sin(np.pi * t(0.24) / 0.24) ** 4
+    thud = sweep(170, 55, 0.16, sr) * np.exp(-t(0.16) / 0.05)
+    slap = filt(noise(0.05, sr), sr, 600, 5000) * np.exp(-t(0.05) / 0.01)
+    S['hit'] = mix(thud, slap * 0.6)
+    S['crit'] = mix(S['hit'], np.concatenate([np.zeros(int(0.02 * sr)), bell(midi('A6'), 0.5, sr, 0.35)]))
+    twang = np.sin(2 * np.pi * 220 * t(0.3) + 3 * np.sin(2 * np.pi * 12 * t(0.3)) * np.exp(-t(0.3) / 0.05)) * np.exp(-t(0.3) / 0.08)
+    S['shoot'] = mix(twang * 0.6, S['swing'][:int(0.18 * sr)] * 0.6)
+    S['miss'] = filt(noise(0.2, sr), sr, 2000, 8000) * np.sin(np.pi * t(0.2) / 0.2) ** 2 * 0.4
+    tok = (np.sin(2 * np.pi * 880 * t(0.12)) + 0.5 * np.sin(2 * np.pi * 1870 * t(0.12))) * np.exp(-t(0.12) / 0.025)
+    S['guard'] = reverb(mix(tok * 0.6, np.concatenate([np.zeros(int(0.03 * sr)), music_box(midi('E6'), 0.5, sr, 0.25)])), sr, 0.6, 0.2)
+    honk = lambda f0, f1: sweep(f0, f1, 0.13, sr, 'lin') * env(int(0.13 * sr), sr, 0.01, 0.1, 0.5, 0.04)  # noqa: E731
+    S['taunt'] = mix(honk(300, 420) * 0.6, np.concatenate([np.zeros(int(0.15 * sr)), honk(380, 560) * 0.6]))
+    S['support'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.06 * sr)), music_box(midi(n), 0.7, sr, 0.6)])
+                                for i, n in enumerate(('C6', 'E6', 'G6', 'C7'))],
+                              filt(noise(0.5, sr), sr, 6000, 12000) * np.exp(-t(0.5) / 0.15) * 0.15), sr, 1.0, 0.3)
+    hop = sweep(300, 650, 0.12, sr) * np.exp(-t(0.12) / 0.06)
+    S['move'] = mix(hop * 0.5, np.concatenate([np.zeros(int(0.3 * sr)), thud[:int(0.08 * sr)] * 0.4]))
+    ct = t(0.9)
+    rise = np.sin(2 * np.pi * np.cumsum(np.interp(ct, [0, 0.9], [180, 760])) / sr) * (0.6 + 0.4 * np.sin(2 * np.pi * 14 * ct))
+    S['charge'] = reverb(mix(rise * (ct / 0.9) * 0.4, filt(noise(0.9, sr), sr, 800, 6000) * (ct / 0.9) ** 2 * 0.3), sr, 0.8, 0.25)
+    boom = sweep(90, 32, 0.8, sr) * np.exp(-t(0.8) / 0.25)
+    S['blast'] = reverb(mix(boom, filt(noise(0.7, sr), sr, 60, 2500) * np.exp(-t(0.7) / 0.18) * 0.7,
+                            bell(midi('E5'), 0.8, sr, 0.25)), sr, 1.4, 0.3)
+    cr = np.zeros(int(0.5 * sr))
+    for k in range(26):
+        s = int(rng.uniform(0, 0.46) * sr)
+        pop = filt(noise(0.012, sr), sr, 1500, 9000) * rng.uniform(0.2, 1)
+        cr[s:s + len(pop)] += pop
+    S['burn'] = mix(cr * 0.6, filt(noise(0.5, sr), sr, 200, 1200) * np.sin(np.pi * t(0.5) / 0.5) * 0.25)
+    vt = t(0.4)
+    S['bind'] = np.sin(2 * np.pi * np.cumsum(140 + 40 * np.sin(2 * np.pi * 9 * vt)) / sr) * np.sin(np.pi * vt / 0.4) * 0.5 \
+        + filt(noise(0.4, sr), sr, 300, 2000) * np.sin(np.pi * vt / 0.4) * 0.2
+    S['weak'] = filt(sweep(620, 220, 0.45, sr) * env(int(0.45 * sr), sr, 0.02, 0.3, 0.4, 0.1), sr, 0, 2500) * 0.6
+    S['ink'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.05 * sr)), sweep(f, f * 1.6, 0.07, sr) * np.exp(-t(0.07) / 0.03) * 0.5])
+                            for i, f in enumerate((700, 950, 1250))]), sr, 0.6, 0.2)
+    S['break'] = mix(thud * 0.8, S['delete'] * 0.8, filt(noise(0.3, sr), sr, 100, 1500) * np.exp(-t(0.3) / 0.1) * 0.4)
+    S['sink'] = mix(sweep(110, 38, 0.4, sr) * np.exp(-t(0.4) / 0.12), slap * 0.4)
+    chord = mix(*[music_box(midi(n), 1.4, sr, 0.5) for n in ('C5', 'E5', 'G5', 'B5')])
+    S['reveal'] = reverb(mix(chord, filt(noise(1.0, sr), sr, 3000, 11000) * (t(1.0) / 1.0) * np.exp(-t(1.0) / 0.6) * 0.2), sr, 1.4, 0.35)
+    spl = filt(noise(0.35, sr), sr, 700, 6000) * np.exp(-t(0.35) / 0.08) * 0.5
+    S['splash'] = mix(spl, S['drop'] * 0.8)
+    S['win'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.12 * sr)), music_box(midi(n), 1.6, sr, 0.8)])
+                            for i, n in enumerate(('C5', 'E5', 'G5', 'C6', 'E6'))],
+                          np.concatenate([np.zeros(int(0.5 * sr)), pad([midi('C4'), midi('E4'), midi('G4')], 1.8, sr, 0.5)])), sr, 1.5, 0.3)
+    S['lose'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.28 * sr)), music_box(midi(n), 1.4, sr, 0.7)])
+                             for i, n in enumerate(('E5', 'C5', 'A4', 'E4'))],
+                           np.concatenate([np.zeros(int(0.3 * sr)), pad([midi('A3'), midi('C4'), midi('E4')], 1.9, sr, 0.45)])), sr, 1.5, 0.3)
+    for name, x in S.items():
+        save(x, sr, 'sfx', name + '.wav', peak=LEVEL[name])
+
+
+LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
+    'click': 0.32, 'drop': 0.28, 'brush': 0.3, 'undo': 0.28, 'page': 0.38, 'select': 0.38, 'place': 0.4,
+    'deny': 0.42, 'save': 0.5, 'confirm': 0.55, 'delete': 0.42,
+    'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
+    'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
+    'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'win': 0.8, 'lose': 0.7,
+}
+
+
+# ================================================================ 배경음
+class Song:
+    """박자표·빠르기·마디 수로 길이를 정하고, 음을 박(beat) 위치에 얹는다 (끝을 넘치면 앞으로 감아 끊김 없이 반복)."""
+
+    def __init__(self, bpm, beats_per_bar, bars, sr=BGM_RATE):
+        self.sr, self.bpm, self.bpb, self.bars = sr, bpm, beats_per_bar, bars
+        self.beat = 60 / bpm
+        self.buf = np.zeros(int(round(bars * beats_per_bar * self.beat * sr)))
+
+    def add(self, beat, sig, vol=1.0):
+        s = int(round(beat * self.beat * self.sr)) % len(self.buf)
+        n = len(self.buf)
+        sig = sig * vol
+        first = min(len(sig), n - s)
+        self.buf[s:s + first] += sig[:first]
+        rest = sig[first:]
+        while len(rest):
+            k = min(len(rest), n)
+            self.buf[:k] += rest[:k]
+            rest = rest[k:]
+
+    def melody(self, notes, inst, vol=1.0, start=0.0, gate=1.6):
+        """notes: [(음 이름 또는 None 쉼표, 박 수), ...] 를 차례로."""
+        b = start
+        for n, length in notes:
+            if n:
+                self.add(b, inst(midi(n), max(0.25, length * self.beat * gate), self.sr), vol)
+            b += length
+
+    def render(self, wet=0.28, size=1.6):
+        return reverb(self.buf, self.sr, size, wet, loop=True)
+
+
+def chord_notes(name):
+    """'Am' 'F' 'G' 'E' 'Bb' 'C#dim' 같은 코드 → 3화음 음 이름 (가운데 옥타브 4)."""
+    roots = {'C': 0, 'C#': 1, 'Db': 1, 'D': 2, 'Eb': 3, 'E': 4, 'F': 5, 'F#': 6, 'G': 7, 'Ab': 8, 'A': 9, 'Bb': 10, 'B': 11}
+    root = name[:2] if name[:2] in roots else name[0]
+    q = name[len(root):]
+    r = roots[root]
+    third = 3 if q.startswith('m') else 4
+    return [r, r + third, r + 7]
+
+
+def nf(semi, octave):
+    return 440.0 * 2 ** ((12 * (octave + 1) + semi - 69) / 12)
+
+
+def song_title():
+    s = Song(84, 3, 16)
+    chords = ['F', 'C', 'Dm', 'Bb', 'F', 'Gm', 'C', 'C', 'F', 'Am', 'Bb', 'F', 'Gm', 'C', 'F', 'F']
+    mel = [('A4', 2), ('C5', 1), ('G4', 3), ('F4', 1), ('A4', 1), ('D5', 1), ('D5', 2), ('C5', 1),
+           ('A4', 1), ('C5', 1), ('F5', 1), ('E5', 1.5), ('D5', .5), ('Bb4', 1), ('C5', 2), ('G4', 1), ('C5', 3),
+           ('A4', 2), ('C5', 1), ('E5', 3), ('D5', 1), ('C5', 1), ('Bb4', 1), ('A4', 2), ('F4', 1),
+           ('G4', 1), ('Bb4', 1), ('D5', 1), ('E5', 2), ('G4', 1), ('F4', 3), (None, 3)]
+    s.melody(mel, music_box, 0.55)
+    for i, c in enumerate(chords):
+        tones = chord_notes(c)
+        b = i * 3
+        s.add(b, pizz(nf(tones[0], 2), 1.2, s.sr), 0.45)                         # 쿵
+        for k, tone in enumerate(tones[1:]):                                     # 짝 짝
+            s.add(b + 1 + k, music_box(nf(tone, 4), 0.8, s.sr), 0.2)
+        s.add(b, pad([nf(x, 3) for x in tones], 3 * s.beat + 0.3, s.sr), 0.22)
+    return s.render(0.32, 2.0)
+
+
+def song_prepare():
+    s = Song(104, 4, 16)
+    chords = ['G', 'Em', 'C', 'D', 'G', 'Em', 'Am', 'G', 'C', 'D', 'Bm', 'Em', 'C', 'D', 'G', 'G']
+    mel = [('B4', 1), ('D5', 1), ('G5', 1), ('D5', 1), ('E5', 1.5), ('D5', .5), ('B4', 2),
+           ('C5', 1), ('E5', 1), ('G5', 1), ('E5', 1), ('F#5', 2), ('D5', 2),
+           ('B4', .5), ('C5', .5), ('D5', 1), ('G5', 1), ('D5', 1), ('E5', 1), ('G5', 1), ('E5', 1), ('B4', 1),
+           ('C5', 1), ('A4', 1), ('D5', 1), ('F#4', 1), ('G4', 3), (None, 1),
+           ('E5', 1), ('G5', 1), ('E5', 1), ('C5', 1), ('D5', 1), ('F#5', 1), ('A5', 2),
+           ('B5', 1.5), ('A5', .5), ('F#5', 1), ('D5', 1), ('E5', 2), ('B4', 2),
+           ('C5', 1), ('E5', 1), ('G5', 1), ('C6', 1), ('B5', 1), ('A5', 1), ('F#5', 1), ('D5', 1),
+           ('G5', 2), ('D5', 1), ('B4', 1), ('G4', 3), (None, 1)]
+    s.melody(mel, marimba, 0.55, gate=1.2)
+    for i, c in enumerate(chords):
+        tones = chord_notes(c)
+        b = i * 4
+        for k, tone in enumerate((tones[0], tones[2], tones[0], tones[2])):    # 통통 걷는 베이스
+            s.add(b + k, pizz(nf(tone, 2 if k % 2 == 0 else 2), 0.5, s.sr), 0.5)
+        for k in range(8):                                                       # 살랑 셰이커
+            s.add(b + k * 0.5, shaker(s.sr, 0.9 if k % 2 else 0.5))
+        for k in (1, 3):
+            s.add(b + k, brush(s.sr, 0.6))
+        s.add(b, pad([nf(x, 4) for x in tones], 4 * s.beat + 0.3, s.sr), 0.16)
+    return s.render(0.25, 1.4)
+
+
+def song_battle():
+    s = Song(132, 4, 16)
+    chords = ['Am', 'F', 'G', 'E', 'Am', 'F', 'Dm', 'E', 'F', 'G', 'Am', 'Am', 'Dm', 'E', 'Am', 'E']
+    mel = [('A4', 1), ('C5', .5), ('E5', .5), ('A5', 1), ('G5', 1), ('F5', 1.5), ('E5', .5), ('C5', 2),
+           ('D5', 1), ('B4', .5), ('D5', .5), ('G5', 1), ('F5', 1), ('E5', 3), ('G#4', 1),
+           ('A4', 1), ('C5', .5), ('E5', .5), ('A5', 1), ('B5', 1), ('C6', 1.5), ('B5', .5), ('A5', 1), ('F5', 1),
+           ('D5', 1), ('F5', 1), ('A5', 1), ('G5', .5), ('F5', .5), ('E5', 2), ('B4', 1), ('G#4', 1),
+           ('A4', .5), ('C5', .5), ('F5', 1), ('E5', 1), ('C5', 1), ('B4', .5), ('D5', .5), ('G5', 1), ('F5', 1), ('D5', 1),
+           ('E5', 1), ('A5', 1), ('C6', 1), ('B5', 1), ('A5', 3), (None, 1),
+           ('F5', 1), ('A5', 1), ('D5', 1), ('F5', 1), ('E5', 1), ('G#5', 1), ('B5', 1), ('E5', 1),
+           ('A5', 2), ('E5', 1), ('C5', 1), ('B4', 2), ('G#4', 2)]
+    s.melody(mel, bell, 0.42, gate=1.3)
+    for i, c in enumerate(chords):
+        tones = chord_notes(c)
+        b = i * 4
+        pat = (tones[0], tones[2], tones[0] + 12, tones[2], tones[1] + 12, tones[2], tones[0] + 12, tones[2])
+        for k, tone in enumerate(pat):                                           # 통통 튀는 마림바
+            s.add(b + k * 0.5, marimba(nf(tone, 4), 0.3, s.sr), 0.22)
+        for k in range(8):
+            s.add(b + k * 0.5, pizz(nf(tones[0], 2), 0.25, s.sr), 0.42 if k % 2 == 0 else 0.25)
+        for k in (0, 2, 2.5):
+            s.add(b + k, kick(s.sr), 0.6)
+        for k in (1, 3):
+            s.add(b + k, brush(s.sr), 0.9)
+        for k in range(16):
+            s.add(b + k * 0.25, shaker(s.sr), 0.35 if k % 2 else 0.2)
+        s.add(b, pad([nf(x, 3) for x in tones], 4 * s.beat + 0.2, s.sr), 0.13)
+    return s.render(0.22, 1.2)
+
+
+def song_boss():
+    s = Song(144, 4, 16)
+    chords = ['Dm', 'Bb', 'C', 'A', 'Dm', 'Bb', 'Gm', 'A', 'Bb', 'C', 'Dm', 'Dm', 'Gm', 'A', 'Dm', 'A']
+    mel = [('D5', 1), ('F5', 1), ('A5', 1), ('G5', .5), ('F5', .5), ('Bb5', 2), ('A5', 1), ('F5', 1),
+           ('G5', 1), ('E5', 1), ('C5', 1), ('E5', 1), ('C#5', 3), ('A4', 1),
+           ('D5', .5), ('E5', .5), ('F5', 1), ('A5', 1), ('D6', 1), ('C6', 1), ('Bb5', 1), ('A5', 1), ('F5', 1),
+           ('G5', 1.5), ('A5', .5), ('Bb5', 1), ('G5', 1), ('A5', 2), ('E5', 1), ('C#5', 1),
+           ('F5', 1), ('D5', 1), ('Bb4', 1), ('D5', 1), ('E5', 1), ('C5', 1), ('G5', 1), ('E5', 1),
+           ('F5', 1), ('A5', 1), ('D6', 1), ('A5', 1), ('F5', 2), ('D5', 2),
+           ('G5', 1), ('Bb5', 1), ('D6', 1), ('Bb5', 1), ('A5', 1), ('C#6', 1), ('E6', 1), ('C#6', 1),
+           ('D6', 2), ('A5', 1), ('F5', 1), ('E5', 2), ('C#5', 2)]
+    s.melody(mel, music_box, 0.5, gate=1.2)
+    s.melody([(n and n[:-1] + str(int(n[-1]) - 1), d) for n, d in mel], bell, 0.16, gate=1.2)   # 한 옥타브 아래 종이 받쳐서 묵직하게
+    for i, c in enumerate(chords):
+        tones = chord_notes(c)
+        b = i * 4
+        for k in range(16):                                                      # 다다다닥 낮은 마림바
+            tone = (tones[0], tones[0], tones[1], tones[2])[k % 4]
+            s.add(b + k * 0.25, marimba(nf(tone, 3), 0.22, s.sr), 0.22 if k % 4 == 0 else 0.14)
+        for k in range(8):
+            s.add(b + k * 0.5, pizz(nf(tones[0], 2), 0.25, s.sr), 0.5)
+        for k in (0, 1, 2, 3, 3.5):
+            s.add(b + k, kick(s.sr), 0.62 if k in (0, 2) else 0.45)
+        for k in (1, 3):
+            s.add(b + k, brush(s.sr, 1.0, 0.2), 1.0)
+        for k in range(16):
+            s.add(b + k * 0.25, shaker(s.sr), 0.3 if k % 2 else 0.15)
+        s.add(b, pad([nf(x, 3) for x in tones] + [nf(tones[0], 2)], 4 * s.beat + 0.2, s.sr), 0.2)
+        if i % 4 == 0:                                                           # 네 마디마다 둥 (팀파니처럼)
+            s.add(b, sweep(90, 60, 1.0, s.sr) * np.exp(-t_(1.0, s.sr) / 0.35), 0.6)
+    return s.render(0.24, 1.4)
+
+
+def bgm_all():
+    for name, fn in (('title', song_title), ('prepare', song_prepare), ('battle', song_battle), ('boss', song_boss)):
+        save(fn(), BGM_RATE, 'bgm', name + '.wav', peak=0.62)   # 배경음은 효과음 아래에 깔리게
+
+
+if __name__ == '__main__':
+    sfx_all()
+    bgm_all()
