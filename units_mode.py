@@ -57,6 +57,7 @@ LANE_Y = (572, 522, 472)                  # 줄(위 = 먼 쪽 → 아래 = 가�
 LANE_SKEW = (56, 0, -56)                  # 먼 줄은 오른쪽으로 (비스듬히 서서 덜 겹치게)
 FRONT_X, BACK_X = 476, 316
 FIGURE_SCALE = 0.2                        # 자리에 서 있는 그림 배율 (체형마다 크기가 다르게 보이도록 모두 같은 배율)
+BOSS_PREVIEW, BOSS_PREVIEW_SCALE = (800, 562), 0.5   # 부위 보스: 부위 그림을 겹쳐 그릴 가운데와 배율
 SPOT_W, SPOT_TOP = 48, 50                 # 자리 누르는 범위: 가로 ±48, 발 아래 16 ~ 위 50
 HEAL_RATE = 1.0                           # 치료: 그 유닛을 그린 잉크 x 잃은 체력 비율 x 이 배율 (색마다)
 HEAL_X = 112
@@ -489,7 +490,11 @@ def draw_dragged():
 def draw_enemies():
     """출전 준비: 적 자리에 이 스테이지 몬스터들, 필드 아래에 전투력 비교."""
     es = stages.enemies(stage_id)
-    for e in sorted(es, key=lambda e: e['slot'] % 3):   # 먼 줄부터
+    bob = 2 * math.sin(t * 1.6)
+    for e in sorted((e for e in es if e['part']), key=lambda e: e['part']['z']):   # 부위 보스: 뒤 부위부터 한 몸으로
+        img = image(*e['image'])
+        img.draw(BOSS_PREVIEW[0], BOSS_PREVIEW[1] + bob, img.w * BOSS_PREVIEW_SCALE, img.h * BOSS_PREVIEW_SCALE)
+    for e in sorted((e for e in es if not e['part']), key=lambda e: e['slot'] % 3):   # 먼 줄부터
         x, y = enemy_pos(e['slot'])
         img = image(*e['image'])
         k = 0.42 * e['scale']
