@@ -19,7 +19,7 @@
 - 끝: 승리면 다음 스테이지가 열리고, 처음 깬 스테이지면 첫 클리어 보너스 잉크를 더 받는다. 돌아가기 → 스테이지 고르기
 - 도망가기: 그때까지 받은 잉크만 가지고 스테이지 고르기로
 - 부위 보스 (battle.py): 부위 그림(같은 크기 도화지)을 BOSS_AT 에 겹쳐 그린다. 부위마다 따로 흐려지고 사라지며,
-  체력바·누르는 곳은 부위마다 (monsters.json part: point·hit). 팔·날개는 어깨(pivot)를 축으로 휘두른다.
+  체력바는 부위마다 (monsters.json part: point), 누르는 곳은 부위 그림 픽셀 그대로 (앞 부위 먼저, hit 는 화살 겨눌 곳). 팔·날개는 어깨(pivot)를 축으로 휘두른다.
   핵은 팔이 남아 있으면 '잠김', 팔을 다 없애면 '핵 노출'. 핵이 쓰러지면 남은 부위도 무너지며 잉크를 쏟는다.
   탑(0-4)은 칸마다 발밑을 축으로 기우뚱하고, 아래 칸이 쓰러지면 위 칸들이 툭 떨어져 내려앉는다 (update_tower)
 """
@@ -39,7 +39,7 @@ import text
 import title_mode
 import unit_cards
 import unit_rig
-from assets import exists, image
+from assets import exists, image, mask, mask_hit
 from ui_button import Button
 
 W, H = 1280, 720
@@ -101,6 +101,7 @@ result = None                              # None / 'win' / 'lose'
 reward = {}                                # 첫 클리어 보너스
 gained = {}                                # 이번 전투에서 쓰러뜨려 받은 잉크
 hover = None
+hover_boss = False                         # 마우스가 보스 그림 위에 있다 (잠긴 핵 포함)
 t = 0.0
 bg = {}
 
@@ -147,16 +148,29 @@ def part_box(v):
     return ax, ay, bx, by
 
 
-def box_area(b):
-    return (b[2] - b[0]) * (b[3] - b[1])
+def part_under(mx, my):
+    """(mx, my) 에 그려져 있는 맨 앞 보스 부위 (그림 픽셀로 본다. 흔들리는 각도·크기도 따라간다). 없으면 None."""
+    parts = [v for v in views if 'part' in v and v['f'].alive]
+    bottom = bottom_piece(parts)
+    for v in sorted(parts, key=lambda v: -v['z']):   # 앞에 그린 부위부터
+        cx, cy, a, k = part_frame(v)
+        dx, dy = mx - cx, my - cy
+        lx = (dx * math.cos(a) + dy * math.sin(a)) / k          # 부위가 돈 만큼 되돌려서 도화지 자리로
+        ly = (-dx * math.sin(a) + dy * math.cos(a)) / k
+        px, py = v['layer'].w / 2 + lx, v['layer'].h / 2 - ly
+        if mask_hit(v['mask'], px, py) or (v is bottom and mask_hit(v['wings_mask'], px, py)):
+            return v
+    return None
+
+
+def on_boss(mx, my):
+    return part_under(mx, my) is not None
 
 
 def view_at(mx, my):
-    parts = [v for v in views if 'part' in v and v['f'].alive and not v['f'].locked]   # 잠긴 핵은 없는 셈 (누르지도 가리키지도 않는다)
-    for v in sorted(parts, key=lambda v: box_area(part_box(v))):   # 겹치면 작은 부위(팔)부터
-        x1, y1, x2, y2 = part_box(v)
-        if x1 <= mx <= x2 and y1 <= my <= y2:
-            return v
+    v = part_under(mx, my)
+    if v:   # 잠긴 핵은 없는 셈 (누르지도 가리키지도 않는다). 그래도 핵에 가려진 뒤 부위가 잡히지는 않는다
+        return None if v['f'].locked else v
     best = None
     for v in views:
         if not v['f'].alive or 'part' in v:
@@ -195,10 +209,12 @@ def make_views():
         if e['part']:   # 부위 보스: 도화지를 겹쳐 그리고, 체력바는 부위 자리(point)에
             folder, name = e['image']
             v = {'f': f, 'layer': image(folder, name), 'glow': image(folder, name.replace('.png', '_glow.png')),
+                 'mask': mask(folder, name),
                  'part': e['part'], 'z': e['part']['z'], 'name': e['name'], 'dead_t': 0.0}
             wings = name.replace('.png', '_wings.png')
             if exists(folder, wings):   # 탑 칸: 맨 아래가 되면 다는 날개
                 v['wings'] = image(folder, wings)
+                v['wings_mask'] = mask(folder, wings)
             v['x'], v['y'] = part_xy(v, *e['part']['point'])
             views.append(v)
             continue
@@ -229,7 +245,7 @@ AREA_SOUND = {'splash': 'splash', 'flame_wave': 'burn', 'stomp': 'sink', 'burst'
 
 
 def init():
-    global battle_state, anim, queue, mode, skill, popups, end_button, result, reward, gained, hover, hover_slot, t, bg
+    global battle_state, anim, queue, mode, skill, popups, end_button, result, reward, gained, hover, hover_slot, hover_boss, t, bg
     global action_buttons, skill_buttons, bottom_buttons
     bg = {name: image('prepare', name + '.png') for name in ('sky', 'far', 'mid', 'ground', 'shadow')}
     allies, enemies = make_views()
@@ -242,7 +258,7 @@ def init():
                       'skip': Button(930, 52, 'button_skip.png', 'button_skip_hover.png', skip, 0.0, 'world'),
                       'flee': Button(1130, 52, 'button_flee.png', 'button_flee_hover.png', leave, 0.4, 'world')}
     end_button = Button(W / 2, 300, 'button_return.png', 'button_return_hover.png', leave, 0.0, 'world')
-    result, reward, hover, hover_slot = None, {}, None, None
+    result, reward, hover, hover_slot, hover_boss = None, {}, None, None, False
     gained = {}
     t = 0.0
     title_mode.move_mouse(title_mode.mouse)
@@ -426,16 +442,16 @@ def click(mx, my):
         else:
             cancel()
         return
+    if mode is None and on_boss(mx, my):   # 행동 고르는 중 보스를 누르면 공격을 고른 것 (부위는 그다음에 누른다)
+        if 'attack' in battle_state.kinds(f):
+            pick_skill('basic')
+        return
     v = view_at(mx, my)
     if not v:
         if mode:
             cancel()
         return
     g = v['f']
-    if 'part' in v and mode is None:   # 행동 고르는 중 보스를 누르면 공격을 고른 것 (부위는 그다음에 누른다)
-        if 'attack' in battle_state.kinds(f):
-            pick_skill('basic')
-        return
     if g.side != f.side and mode in ('attack', None):
         sk = skill if mode == 'attack' else 'basic'   # 버튼 없이 적을 누르면 공격(평타)
         if battle_state.can_hit(f, g, sk):   # 보스는 누른 부위를 친다
@@ -619,7 +635,7 @@ def after_action():
 
 # ---------------------------------------------------------------- 모드
 def handle_events():
-    global hover, hover_slot
+    global hover, hover_slot, hover_boss
     for event in get_events():
         if event.type == SDL_QUIT:
             game_framework.quit()
@@ -635,6 +651,7 @@ def handle_events():
             for b in visible_buttons() + [end_button]:
                 b.mouse_move(mx, my)
             hover = view_at(mx, my)
+            hover_boss = on_boss(mx, my)
             f = battle_state.planner() if planning() else None
             hover_slot = slot_at(f, mx, my) if f and mode == 'move' else None
         elif event.type == SDL_MOUSEBUTTONDOWN and t > FADE_IN:
@@ -869,10 +886,8 @@ def part_scale(v):
     return k
 
 
-def draw_part(v, alpha, img=None):
-    """부위 보스의 한 부위: 도화지 가운데를 BOSS_AT 에 두고, 어깨(pivot)를 축으로 돌려 그린다.
-    img 를 주면 그 그림(빛 테두리)을 부위와 똑같은 자리·각도로 그린다."""
-    img = img or v['layer']
+def part_frame(v):
+    """부위 그림을 그릴 자리: (가운데 x, y, 각도, 크기). 그리기와 누르는 곳(part_under)이 같이 쓴다."""
     bob = 4 * math.sin(t * 1.6)
     cx, cy = BOSS_AT[0], BOSS_AT[1] + bob + v.get('drop', 0.0)
     if v['f'].core and v.get('shake'):
@@ -883,10 +898,23 @@ def draw_part(v, alpha, img=None):
         py += bob
         dx, dy = cx - px, cy - py
         cx, cy = px + dx * math.cos(a) - dy * math.sin(a), py + dx * math.sin(a) + dy * math.cos(a)
+    return cx, cy, a, part_scale(v)
+
+
+def draw_part(v, alpha, img=None):
+    """부위 보스의 한 부위: 도화지 가운데를 BOSS_AT 에 두고, 어깨(pivot)를 축으로 돌려 그린다.
+    img 를 주면 그 그림(빛 테두리)을 부위와 똑같은 자리·각도로 그린다."""
+    img = img or v['layer']
+    cx, cy, a, k = part_frame(v)
     img.opacify(alpha)
-    k = part_scale(v)
     img.composite_draw(a, '', cx, cy, img.w * k, img.h * k)
     img.opacify(1)
+
+
+def bottom_piece(parts):
+    """탑 날개를 단 칸: 살아 있는 칸 중 지금 맨 아래 (없으면 None)."""
+    return min((v for v in parts if 'wings' in v and v['f'].alive), key=lambda v: battle_state.level(v['f']),
+               default=None)
 
 
 def draw_boss():
@@ -905,12 +933,11 @@ def draw_boss():
     glow = 0.0
     if picked:   # 칠 수 있는 부위는 밝게, 못 치는 부위(잠김·사거리 밖)는 옅게
         glow = (0.65 + 0.35 * math.sin(t * 7)) if valid_pick(actor, picked) else 0.45
-    bottom = min((v for v in parts if 'wings' in v and v['f'].alive), key=lambda v: battle_state.level(v['f']),
-                 default=None)
+    bottom = bottom_piece(parts)
     if bottom:   # 탑 날개: 늘 지금 맨 아래 칸이 달고 있다 (그 칸 뒤에)
         draw_part(bottom, opacity(bottom), bottom['wings'])
     whole = 0.0   # 행동 고르는 중 보스를 가리키면 보스 전체가 은은하게 빛난다 (누르면 공격 선택)
-    if actor and mode is None and hover and 'part' in hover and 'attack' in battle_state.kinds(actor):
+    if actor and mode is None and hover_boss and 'attack' in battle_state.kinds(actor):
         whole = 0.3 + 0.15 * math.sin(t * 5)
     for v in parts:
         a = opacity(v)

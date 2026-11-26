@@ -37,6 +37,28 @@ def exists(*parts):
     return os.path.exists(_resolve(parts))
 
 
+_masks = {}
+
+
+def mask(*parts, grow=6, cut=40):
+    """mask('boss', 'chief_core.png') → 그림이 있는 픽셀 (누르는 곳). (w, h, bytes) 로 PIL 좌표(위가 0).
+    가는 곳(덩굴 줄기)도 누르기 쉽게 grow 픽셀만큼 둘레를 넓힌다."""
+    path = _resolve(parts)
+    if path not in _masks:
+        from PIL import Image, ImageFilter
+        a = Image.open(path).convert('RGBA').getchannel('A').point(lambda p: 255 if p >= cut else 0)
+        if grow:
+            a = a.filter(ImageFilter.MaxFilter(grow * 2 + 1))
+        _masks[path] = (a.width, a.height, a.tobytes())
+    return _masks[path]
+
+
+def mask_hit(m, px, py):
+    w, h, data = m
+    px, py = int(px), int(py)
+    return 0 <= px < w and 0 <= py < h and data[py * w + px] != 0
+
+
 def folder(name):
     """folder('title') → 지금 고른 그림체의 타이틀 이미지 폴더."""
     return THEME_FOLDERS[settings.get('title_theme')].get(name, name)
