@@ -37,7 +37,7 @@ import text
 import title_mode
 import unit_cards
 import unit_rig
-from assets import image
+from assets import exists, image
 from ui_button import Button
 
 W, H = 1280, 720
@@ -195,6 +195,9 @@ def make_views():
             folder, name = e['image']
             v = {'f': f, 'layer': image(folder, name), 'glow': image(folder, name.replace('.png', '_glow.png')),
                  'part': e['part'], 'z': e['part']['z'], 'name': e['name'], 'dead_t': 0.0}
+            wings = name.replace('.png', '_wings.png')
+            if exists(folder, wings):   # 탑 칸: 맨 아래가 되면 다는 날개
+                v['wings'] = image(folder, wings)
             v['x'], v['y'] = part_xy(v, *e['part']['point'])
             views.append(v)
             continue
@@ -386,9 +389,9 @@ def pick_part(v):
 
 
 def picked_part():
-    """마우스가 가리키는 보스 부위 (부위 버튼 또는 보스 그림 위의 그 부위). 칠 대상을 고르는 중일 때만."""
+    """마우스가 가리키는 보스 부위 (부위 버튼 또는 보스 그림 위의 그 부위). 공격 부위를 고르는 중에만."""
     f = battle_state.planner() if planning() else None
-    if not f or mode not in ('part', 'attack', None):
+    if not f or mode != 'part':
         return None
     if mode == 'part':
         b = next((b for b in part_buttons if b.hovered), None)
@@ -922,6 +925,10 @@ def draw_boss():
         elif mode == 'attack' and any(valid_pick(actor, v) for v in parts if v['f'].alive):
             image('draw', 'spot.png').draw(gx, gy, gw, gw * 0.33)
     picked = picked_part()
+    bottom = min((v for v in parts if 'wings' in v and v['f'].alive), key=lambda v: battle_state.level(v['f']),
+                 default=None)
+    if bottom:   # 탑 날개: 늘 지금 맨 아래 칸이 달고 있다 (그 칸 뒤에)
+        draw_part(bottom, opacity(bottom), bottom['wings'])
     for v in parts:
         a = opacity(v)
         if a > 0:
@@ -1024,10 +1031,9 @@ def draw_hud():
     f = battle_state.planner() if planning() else None
     if f:
         name = label(view_of(f))
-        msg = {'move': f'{name}: 어디로 갈까요?', 'skill': f'{name}: 어떤 스킬을 쓸까요?',
-               'attack': f'{name}: 누구를 칠까요?' + ('' if f.reach == 'far' else ' (가까운 앞줄만)'),
-               'support': f'{name}: 누구를 도울까요?',
-               'part': f'{name}: 어느 부위를 칠까요?'}.get(mode, f'{name}: 무엇을 할까요?')
+        msg = f'{name} · ' + {'move': '이동할 칸 선택', 'skill': '스킬 선택',
+                              'attack': '공격 대상 선택' + ('' if f.reach == 'far' else ' (가까운 앞줄)'),
+                              'support': '지원 대상 선택', 'part': '공격 부위 선택'}.get(mode, '행동 선택')
         warn = next((e for e in battle_state.alive('enemy') if e.charging), None)
         if warn:   # 예고: 다음에 큰 기술이 온다
             text.draw(f'다음 턴 {view_of(warn)["name"]}의 {battle.SKILLS[warn.charging]["name"]}!  수비하면 피해가 줄어요',
