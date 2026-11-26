@@ -69,7 +69,7 @@ def back():
 def open_world(wid):
     global world
     if not stages.world_unlocked(data(), wid):
-        say(f'잠김 · 에피소드 {wid - 1} 클리어 필요')
+        say(f'잠김 | 에피소드 {wid - 1} 클리어 필요')
         return
     world = wid
 
@@ -80,7 +80,7 @@ def open_stage(sid):
         say('준비 중')
         return
     if not stages.unlocked(data(), sid):
-        say('잠김 · 이전 스테이지 클리어 필요')
+        say('잠김 | 이전 스테이지 클리어 필요')
         return
     units_mode.stage_id = sid
     game_framework.push_mode(units_mode)
@@ -184,7 +184,7 @@ def draw_worlds():
 
 def draw_stages():
     w = stages.worlds()[world]
-    text.draw(f'에피소드 {w["id"]}  ·  {w["name"]}', W / 2, 640, 40, INK, 'c')
+    text.draw(f'에피소드 {w["id"]}  |  {w["name"]}', W / 2, 640, 40, INK, 'c')
     ids = stages.stage_ids(world)
     # 길: 이어지는 점선
     for i in range(len(ids) - 1):

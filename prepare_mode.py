@@ -58,7 +58,7 @@ def preload():
 def soon(name):
     def show():
         global toast
-        toast = (f'{name} · 준비 중', TOAST_TIME)
+        toast = (f'{name} | 준비 중', TOAST_TIME)
     return show
 
 

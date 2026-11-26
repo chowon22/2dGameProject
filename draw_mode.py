@@ -276,7 +276,7 @@ def save_unit():
     clear_paper()
     global preset_first
     preset_first = None   # 새로 저장한 것이 보이게 맨 끝으로
-    say(f'프리셋 저장 · {frames.BODY_NAMES[body]} {frames.get(frame_id)["name"]}')
+    say(f'프리셋 저장 | {frames.BODY_NAMES[body]} {frames.get(frame_id)["name"]}')
 
 
 def undo():

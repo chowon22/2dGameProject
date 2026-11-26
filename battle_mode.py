@@ -384,7 +384,7 @@ def pick_part(v):
         commit(f, 'attack' if skill == 'basic' else 'skill', g, skill)
     else:
         why = miss_reason(f, g, skill)
-        why = '잠김 · 팔을 먼저 파괴' if why == '잠김' else why
+        why = '잠김 | 팔을 먼저 파괴' if why == '잠김' else why
         popups.append([why, v['x'], v['y'] + 60, 1.4, SOFT])
 
 
@@ -771,7 +771,7 @@ def draw_fighter(v):
         draw_hp_bar(x, y - 18, f.hp / f.max_hp)
         elem = stats.ELEMENT_NAMES.get(f.element) if f.element else ''
         if f.locked:
-            elem += ' · 잠김'
+            elem += ' | 잠김'
         if elem:
             text.draw(elem, x + HP_BAR_W / 2 + 8, y - 18, 18, INK, 'l')
 
@@ -800,7 +800,7 @@ def draw_labels(v):
                              else battle.STATUS_NAMES[s])
                 col = col or STATUS_COLORS[s]
             if words:
-                text.draw(' · '.join(words), x, head + 56, 18, col, 'c')
+                text.draw(' | '.join(words), x, head + 56, 18, col, 'c')
     if f.alive:   # 이름: 머리 위 (보스 부위는 체력바 바로 위)
         text.draw(v['name'], x, head + 12, 18, INK if f.side == 'ally' else ENEMY_NAME, 'c', alpha=max(a, 0.6))
     if f is actor:
@@ -1031,12 +1031,12 @@ def draw_hud():
     f = battle_state.planner() if planning() else None
     if f:
         name = label(view_of(f))
-        msg = f'{name} · ' + {'move': '이동할 칸 선택', 'skill': '스킬 선택',
+        msg = f'{name} | ' + {'move': '이동할 칸 선택', 'skill': '스킬 선택',
                               'attack': '공격 대상 선택' + ('' if f.reach == 'far' else ' (가까운 앞줄)'),
                               'support': '지원 대상 선택', 'part': '공격 부위 선택'}.get(mode, '행동 선택')
         warn = next((e for e in battle_state.alive('enemy') if e.charging), None)
         if warn:   # 예고: 다음에 큰 기술이 온다
-            text.draw(f'다음 턴  {view_of(warn)["name"]} · {battle.SKILLS[warn.charging]["name"]}  (수비 시 피해 감소)',
+            text.draw(f'다음 턴  {view_of(warn)["name"]} | {battle.SKILLS[warn.charging]["name"]}  (수비 시 피해 감소)',
                       W / 2, 646, 20, WARN, 'c')
     elif battle_state.phase == 'run' and anim:
         act = anim['act']
@@ -1061,11 +1061,11 @@ def draw_result():
         text.draw('승리', W / 2, 470, 44, INK, 'c')
     else:
         text.draw('패배', W / 2, 470, 44, INK, 'c')
-    got = '  ·  '.join(f'{NAMES.get(c, c)} +{n}' for c, n in gained.items())
+    got = '  |  '.join(f'{NAMES.get(c, c)} +{n}' for c, n in gained.items())
     text.draw('스테이지 보상', W / 2, 424, 22, SOFT, 'c')
     text.draw(got or '없음', W / 2, 392, 28, INK, 'c')
     if reward:
-        bonus = '  ·  '.join(f'{NAMES.get(c, c)} +{n}' for c, n in reward.items())
+        bonus = '  |  '.join(f'{NAMES.get(c, c)} +{n}' for c, n in reward.items())
         text.draw(f'첫 클리어 보너스  {bonus}', W / 2, 356, 22, (220, 140, 40), 'c')
     end_button.draw()
 

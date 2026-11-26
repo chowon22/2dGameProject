@@ -89,11 +89,11 @@ def draw_bars(now, base, x, y, w=220, gap=40, label_w=58, show_buff=False):
 
 
 def tip_line(unit):
-    """카드 쪽지용 한 줄: '체력 80 · 공격력 8 · 불'."""
+    """카드 쪽지용 한 줄: '체력 80 | 공격력 8 | 불'."""
     st = stats.unit_stats(unit)
     parts = [f'체력 {st["hp"]}', f'공격력 {_num(st["atk"])}']
     if st['role'] == 'support':
         parts.append(f'버프 {_num(st["buff"])}')
     if st['element']:
         parts.append(stats.ELEMENT_NAMES[st['element']])
-    return '  ·  '.join(parts)
+    return '  |  '.join(parts)

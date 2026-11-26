@@ -169,7 +169,7 @@ def pick(unit):
         return
     if save_data.add_to_party(data(), unit['id']) is not None:
         return
-    say('빈자리 없음 · 자리를 골라 교체' if None not in data()['party'] else '잉크 부족')
+    say('빈자리 없음 | 자리를 골라 교체' if None not in data()['party'] else '잉크 부족')
 
 
 def click_slot(slot):
@@ -231,7 +231,7 @@ def start_battle():
         say('배치된 유닛 없음')
         return
     if all(save_data.hp_list(data())[s] <= 0 for s, uid in enumerate(data()['party']) if uid is not None):
-        say('전원 쓰러짐 · 치료 필요')
+        say('전원 쓰러짐 | 치료 필요')
         return
     battle_mode.stage_id = stage_id
     game_framework.push_mode(battle_mode)
@@ -560,9 +560,9 @@ def draw_presets():
         image('draw', f'tab_{name}{"_on" if name == tab else ""}.png').draw(tab_x(i), LIST_Y)
     if not data() or not data()['units']:
         return
-    hint = '드래그: 유닛 옮기기  ·  더블클릭: 유닛 빼기'
+    hint = '드래그: 유닛 옮기기  |  더블클릭: 유닛 빼기'
     if max_row0():
-        hint += f'  ·  휠: 더 보기 ({row0 + 1}/{max_row0() + 1})'
+        hint += f'  |  휠: 더 보기 ({row0 + 1}/{max_row0() + 1})'
     text.draw(hint, 46, 30, 20, SOFT)
     party = data()['party']
     for unit, x, y in visible():

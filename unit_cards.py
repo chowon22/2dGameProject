@@ -73,7 +73,7 @@ def draw_tip(unit_id, cards):
         if unit['id'] != unit_id:
             continue
         ink = {c: n for c, n in unit.get('ink', {}).items() if n}
-        msg = '  ·  '.join(f'{NAMES.get(c, c)} {n}' for c, n in ink.items()) or '잉크 0'
+        msg = '  |  '.join(f'{NAMES.get(c, c)} {n}' for c, n in ink.items()) or '잉크 0'
         st = stat_view.tip_line(unit)
         title = label(unit)
         w = max(140, 13 * max(len(msg), len(st), len(title) * 2) + 48)
