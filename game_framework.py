@@ -2,8 +2,11 @@
 
 각 모드 모듈은 init / finish / handle_events / update / draw 를 가진다.
 pause / resume 은 push_mode / pop_mode 를 쓸 때만 필요하다.
+화면이 바뀔 때마다 sound.on_mode 로 그 화면의 배경음을 튼다.
 """
 import time
+
+import sound
 
 running = False
 stack = []
@@ -16,6 +19,7 @@ def change_mode(mode):
         stack.pop()
     stack.append(mode)
     mode.init()
+    sound.on_mode(mode)
 
 
 def push_mode(mode):
@@ -23,6 +27,7 @@ def push_mode(mode):
         stack[-1].pause()
     stack.append(mode)
     mode.init()
+    sound.on_mode(mode)
 
 
 def pop_mode():
@@ -31,6 +36,7 @@ def pop_mode():
         stack.pop()
     if stack:
         stack[-1].resume()
+        sound.on_mode(stack[-1])
 
 
 def reset_mode(mode):
@@ -40,6 +46,7 @@ def reset_mode(mode):
         stack.pop()
     stack.append(mode)
     mode.init()
+    sound.on_mode(mode)
 
 
 def quit():
@@ -53,6 +60,7 @@ def run(start_mode):
     stack.clear()
     stack.append(start_mode)
     start_mode.init()
+    sound.on_mode(start_mode)
 
     current = time.time()
     while running:

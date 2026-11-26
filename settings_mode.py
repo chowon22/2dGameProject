@@ -10,6 +10,7 @@ from pico2d import (clear_canvas, update_canvas, get_events,
 
 import game_framework
 import settings
+import sound
 import title_mode
 from assets import image, folder
 from ui_button import Button
@@ -110,6 +111,7 @@ def handle_events():
             close_button.mouse_move(mx, my)
             if dragging:
                 settings.set(dragging, x_to_value(mx))
+                sound.apply_volume()
         elif event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_LEFT:
             mx, my = title_mode.to_canvas(event)
             if close_button.click(mx, my):
@@ -118,10 +120,14 @@ def handle_events():
             if key:
                 dragging = key
                 settings.set(key, x_to_value(mx))
+                sound.apply_volume()
             key = hit_toggle(mx, my)
             if key:
                 settings.set(key, not settings.get(key))
+                sound.sfx('click')
         elif event.type == SDL_MOUSEBUTTONUP and event.button == SDL_BUTTON_LEFT:
+            if dragging == 'sfx_volume':   # 효과음 크기를 놓으면 한 번 들려준다
+                sound.sfx('select')
             dragging = None
 
 
