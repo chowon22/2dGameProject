@@ -92,7 +92,6 @@ skill = 'basic'                            # 'attack' 모드에서 쓸 것: 'bas
 popups = []                                # [글씨, x, y, 남은 시간, 색]
 action_buttons = {}
 skill_buttons = []
-part_buttons = []                          # 부위 고르기 줄 (보스를 누르면 뜬다)
 bottom_buttons = {}
 hover_slot = None                          # 이동 고를 때 마우스가 올라간 칸
 end_button = None
@@ -209,8 +208,7 @@ def make_views():
 
 def init():
     global battle_state, anim, queue, mode, skill, popups, end_button, result, reward, gained, hover, hover_slot, t, bg
-    global action_buttons, skill_buttons, bottom_buttons, part_buttons
-    part_buttons = []
+    global action_buttons, skill_buttons, bottom_buttons
     bg = {name: image('prepare', name + '.png') for name in ('sky', 'far', 'mid', 'ground', 'shadow')}
     allies, enemies = make_views()
     battle_state = battle.Battle(allies, enemies)
@@ -274,8 +272,6 @@ def visible_buttons():
             out.append(b)
         if mode == 'skill':
             out += skill_buttons
-        if mode == 'part':
-            out += part_buttons
         out.append(bottom_buttons['skip'])
         if battle_state.planned:
             out.append(bottom_buttons['undo'])
@@ -342,12 +338,11 @@ def undo():
 
 
 def cancel():
-    """고르던 것 취소. 부위 고르기 중이면 칠 대상 고르기로 한 걸음만 돌아간다."""
     global mode
-    mode = 'attack' if mode == 'part' else None
+    mode = None
 
 
-# ---------------------------------------------------------------- 부위 고르기
+# ---------------------------------------------------------------- 보스 부위
 def miss_reason(f, g, sk):
     """f 가 부위 g 를 칠 수 없는 까닭 (칠 수 있으면 '')."""
     if battle_state.can_hit(f, g, sk):
@@ -359,47 +354,12 @@ def miss_reason(f, g, sk):
     return '사거리 밖'
 
 
-def open_parts(f, sk):
-    """보스를 눌렀다: 살아 있는 부위마다 이름 버튼을 한 줄로 띄운다 (화면 왼쪽 부위부터). 못 치는 부위는 흐리게."""
-    global mode, skill, part_buttons
-    parts = sorted((v for v in views if 'part' in v and v['f'].alive), key=lambda v: v['x'])
-    span = (len(parts) - 1) * SKILL_GAP
-    x0 = min(max(BOSS_AT[0] - span / 2, 110), W - 110 - span)   # 보스 바로 위에 (화면 안으로)
-    part_buttons = []
-    for i, v in enumerate(parts):
-        b = Button(x0 + i * SKILL_GAP, SKILL_Y, 'button_skill_blank.png', 'button_skill_blank_hover.png',
-                   (lambda v=v: pick_part(v)), i * 0.3, 'world')
-        b.part = v
-        b.why = miss_reason(f, v['f'], sk)
-        part_buttons.append(b)
-    skill, mode = sk, 'part'
-
-
-def pick_part(v):
-    f = battle_state.planner() if planning() else None
-    if not f:
-        return
-    g = v['f']
-    if battle_state.can_hit(f, g, skill):
-        commit(f, 'attack' if skill == 'basic' else 'skill', g, skill)
-    else:
-        why = miss_reason(f, g, skill)
-        why = '잠김 | 팔을 먼저 파괴' if why == '잠김' else why
-        popups.append([why, v['x'], v['y'] + 60, 1.4, SOFT])
-
-
 def picked_part():
-    """마우스가 가리키는 보스 부위 (부위 버튼 또는 보스 그림 위의 그 부위). 공격 부위를 고르는 중에만."""
+    """공격(또는 적에게 쓰는 스킬)을 고른 뒤 마우스가 가리키는 보스 부위 (없으면 None)."""
     f = battle_state.planner() if planning() else None
-    if not f or mode != 'part':
+    if not f or mode != 'attack':
         return None
-    if mode == 'part':
-        b = next((b for b in part_buttons if b.hovered), None)
-        if b:
-            return b.part
-    if hover and 'part' in hover:
-        return hover
-    return None
+    return hover if hover and 'part' in hover and hover['f'].alive else None
 
 
 def move_spots(f):
@@ -443,12 +403,6 @@ def click(mx, my):
             cancel()
         return
     v = view_at(mx, my)
-    if mode == 'part':   # 부위 버튼 밖: 보스 그림의 부위를 눌렀으면 그 부위, 아니면 대상 고르기로
-        if v and 'part' in v:
-            pick_part(v)
-        else:
-            cancel()
-        return
     if not v:
         if mode:
             cancel()
@@ -456,10 +410,11 @@ def click(mx, my):
     g = v['f']
     if g.side != f.side and mode in ('attack', None):
         sk = skill if mode == 'attack' else 'basic'   # 버튼 없이 적을 누르면 공격(평타)
-        if 'part' in v:   # 보스는 어느 부위를 칠지 버튼으로 고른다
-            open_parts(f, sk)
-        elif battle_state.can_hit(f, g, sk):
+        if battle_state.can_hit(f, g, sk):   # 보스는 누른 부위를 친다
             commit(f, 'attack' if sk == 'basic' else 'skill', g, sk)
+        elif 'part' in v:
+            why = miss_reason(f, g, sk)
+            popups.append(['잠김 | 팔을 먼저 파괴' if why == '잠김' else why, v['x'], v['y'] + 60, 1.4, SOFT])
         else:
             popups.append(['사거리 밖', v['x'], v['y'] + 140, 1.2, SOFT])
     elif g.side == f.side and f.role == 'support' and mode in ('support', None):
@@ -638,9 +593,6 @@ def handle_events():
             for b in visible_buttons() + [end_button]:
                 b.mouse_move(mx, my)
             hover = view_at(mx, my)
-            if mode == 'part' and hover and 'part' in hover:   # 그림의 부위를 가리키면 그 부위 버튼도 들뜬다
-                for b in part_buttons:
-                    b.hovered = b.hovered or b.part is hover
             f = battle_state.planner() if planning() else None
             hover_slot = slot_at(f, mx, my) if f and mode == 'move' else None
         elif event.type == SDL_MOUSEBUTTONDOWN and t > FADE_IN:
@@ -745,7 +697,7 @@ def draw_fighter(v):
     if 'part' not in v:   # 부위 그림은 draw_boss 가 먼저 다 그린다 (여기서는 체력바·글씨만)
         bg['shadow'].draw(x, y - 2, 90, 16)
     actor = battle_state.planner() if planning() else None
-    if 'part' in v:   # 보스 발밑 원은 draw_boss 가 몸 전체 아래에 하나만
+    if 'part' in v:   # 보스 부위는 발밑 원 대신 가리키면 빛 테두리 (draw_boss)
         pass
     elif f is actor or (hover is v and valid_pick(actor, v)):
         image('draw', 'spot_on.png').draw(x, y)
@@ -820,23 +772,6 @@ def head_y(v):
     if v.get('img'):
         return v['y'] + v['img'].h * v['k'] + 4
     return v['y'] + 100
-
-
-def draw_part_buttons():
-    """부위 고르기 줄: 버튼마다 부위 이름, 못 치는 부위는 흐리게 + 까닭. 마우스를 올린 부위엔 ▼."""
-    if mode != 'part' or not planning():
-        return
-    for b in part_buttons:
-        v = b.part
-        if b.why:
-            text.draw(v['name'], b.x, b.y + 8, 22, INK, 'c', alpha=0.75)
-            text.draw(b.why, b.x, b.y - 14, 17, ENEMY_NAME, 'c')
-        else:
-            text.draw(v['name'], b.x, b.y, 24, INK, 'c')
-    v = picked_part()
-    if v:
-        x1, y1, x2, y2 = part_box(v)
-        text.draw('▼', (x1 + x2) / 2, y2 + 6 + 5 * math.sin(t * 6), 34, (214, 160, 52), 'c')
 
 
 def swing(u):
@@ -918,13 +853,11 @@ def draw_boss():
     else:
         gx, gy, gw = BOSS_AT[0] + 10, BOSS_GROUND, 260
     bg['shadow'].draw(gx, gy, gw, gw * 0.13)
-    actor = battle_state.planner() if planning() else None
-    if actor:   # 발밑 원: 보스 몸 전체 아래 하나 (고르는 중이면 밝게, 칠 수 있는 부위가 있으면 옅게)
-        if mode == 'part' or picked_part():
-            image('draw', 'spot_on.png').draw(gx, gy, gw, gw * 0.33)
-        elif mode == 'attack' and any(valid_pick(actor, v) for v in parts if v['f'].alive):
-            image('draw', 'spot.png').draw(gx, gy, gw, gw * 0.33)
     picked = picked_part()
+    actor = battle_state.planner() if planning() else None
+    glow = 0.0
+    if picked:   # 칠 수 있는 부위는 밝게, 못 치는 부위(잠김·사거리 밖)는 옅게
+        glow = (0.65 + 0.35 * math.sin(t * 7)) if valid_pick(actor, picked) else 0.45
     bottom = min((v for v in parts if 'wings' in v and v['f'].alive), key=lambda v: battle_state.level(v['f']),
                  default=None)
     if bottom:   # 탑 날개: 늘 지금 맨 아래 칸이 달고 있다 (그 칸 뒤에)
@@ -934,7 +867,7 @@ def draw_boss():
         if a > 0:
             draw_part(v, a)
         if v is picked:   # 가리키는 부위: 노란 빛 테두리가 두근두근 (앞 부위에 가려지는 곳은 가려진다)
-            draw_part(v, 0.65 + 0.35 * math.sin(t * 7), v['glow'])
+            draw_part(v, glow, v['glow'])
 
 
 def draw_splash():
@@ -1031,9 +964,10 @@ def draw_hud():
     f = battle_state.planner() if planning() else None
     if f:
         name = label(view_of(f))
-        msg = f'{name} | ' + {'move': '이동할 칸 선택', 'skill': '스킬 선택',
-                              'attack': '공격 대상 선택' + ('' if f.reach == 'far' else ' (가까운 앞줄)'),
-                              'support': '지원 대상 선택', 'part': '공격 부위 선택'}.get(mode, '행동 선택')
+        boss = any(e.boss for e in battle_state.alive('enemy'))
+        attack = '공격 부위 선택' if boss else '공격 대상 선택' + ('' if f.reach == 'far' else ' (가까운 앞줄)')
+        msg = f'{name} | ' + {'move': '이동할 칸 선택', 'skill': '스킬 선택', 'attack': attack,
+                              'support': '지원 대상 선택'}.get(mode, '행동 선택')
         warn = next((e for e in battle_state.alive('enemy') if e.charging), None)
         if warn:   # 예고: 다음에 큰 기술이 온다
             text.draw(f'다음 턴  {view_of(warn)["name"]} | {battle.SKILLS[warn.charging]["name"]}  (수비 시 피해 감소)',
@@ -1088,7 +1022,6 @@ def draw():
         b.draw(0.7 if getattr(b, 'why', '') else 1.0)   # 못 치는 부위는 흐리게
         if getattr(b, 'skill', None):
             text.draw(battle.SKILLS[b.skill]['name'], b.x, b.y, 26, INK, 'c')
-    draw_part_buttons()
     draw_result()
     if t < FADE_IN:
         f = image('common', 'fade.png')

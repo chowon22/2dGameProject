@@ -303,6 +303,14 @@ class BossTest(unittest.TestCase):
         b, p = self.make([{'hp': 99, 'atk': 5, 'role': 'melee'}], [1])
         self.assertNotIn(p['chief_wings'], b.targets(b.allies[0]))
 
+    def test_melee_reaches_every_front_part(self):
+        b, p = self.make([{'hp': 99, 'atk': 5, 'role': 'melee'}], [0])   # 맨 위 줄에서도 아래 덩굴 팔까지
+        p['chief_flame'].hp = 0
+        self.assertIn(p['chief_vine'], b.targets(b.allies[0]))
+        p['chief_vine'].hp = 0
+        self.assertIn(p['chief_core'], b.targets(b.allies[0]))
+        self.assertNotIn(p['chief_wings'], b.targets(b.allies[0]))      # 날개는 원딜만
+
     def test_core_falls_with_boss(self):
         b, p = self.make([{'hp': 99, 'atk': 9999, 'role': 'ranged'}], [1])
         p['chief_flame'].hp = p['chief_vine'].hp = 0
