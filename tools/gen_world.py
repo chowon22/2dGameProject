@@ -47,7 +47,7 @@ def world_card(w, state):
     sh.img = img
     col = (150, 144, 158) if state == 'locked' else PLUM
     sh.ink_text(str(w['id']), font(58), cw / 2, ch / 2 - 18, col, anchor='mm')
-    sh.ink_text(w['name'] if state != 'locked' else '잠겨 있어요', font(24), cw / 2, ch / 2 + 34, col, anchor='mm')
+    sh.ink_text(w['name'] if state != 'locked' else '잠김', font(24), cw / 2, ch / 2 + 34, col, anchor='mm')
     return img
 
 
