@@ -32,6 +32,9 @@
 - 탑(stack): 부위가 아래(0)부터 쌓여 있다. 아래 칸이 쓰러지면 남은 칸들이 한 칸씩 내려앉아 아래 칸들의 자리를
   차지한다 (sunk). 맨 아래 칸 자리가 앞줄이면 근거리로는 맨 아래만 닿는다
 - 부위는 자리를 스스로 옮기지 않는다 (뒷줄 근거리 적이 앞으로 나오는 ADVANCE 를 하지 않는다)
+- 보스 패턴: 부위마다 pattern 의 스킬을 차례로 쓴다. charge 스킬은 한 턴 힘을 모으고(예고) 다음 턴에 쓴다.
+  감싸인 핵은 잠자코 있다가 팔이 다 없어져 드러나면 깨어나 제 패턴대로 움직인다
+- 상태 이상: 묶임(다음 턴 이동 못 함), 화상(정한 턴 동안 턴이 끝날 때마다 피해, 겹쳐 걸린다), 약화(다음 턴 주는 피해 x WEAK_MUL)
 """
 import random
 
@@ -44,21 +47,31 @@ TAUNT = 0.6           # 닿는 탱커가 있으면 적이 탱커를 노릴 확�
 DEFEND_MUL = 0.5      # 수비하면 받는 피해 배율
 TAUNT_GUARD = 0.5     # 도발한 탱커가 받는 피해 배율
 ADVANCE = 0.5         # 뒷줄 근거리 적이 앞 칸이 비었을 때 앞으로 나올 확률
-STEP = {'move': 0, 'defend': 1, 'support': 1, 'attack': 2, 'skill': 2}   # 해내는 단계 (이동 → 수비·지원·자기 스킬 → 공격·스킬)
+STEP = {'move': 0, 'defend': 1, 'support': 1, 'charge': 1, 'attack': 2, 'skill': 2}   # 해내는 단계 (이동 → 수비·지원·자기 스킬·힘 모으기 → 공격·스킬)
 KINDS = ('move', 'defend', 'attack', 'skill', 'support', 'wait')
+WEAK_MUL = 0.7        # 약화: 주는 피해 배율
+BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 이만큼) 피해
 
 # 'basic' 은 공격(평타), 나머지는 스킬 행동에서 고른다. reach None = 쓰는 유닛의 사거리 ('near' 앞줄만 / 'far' 모든 칸)
 # self True = 자기에게 쓰는 스킬 (대상 없음, 수비 단계)
+# 보스 부위 스킬 (몬스터 pattern 을 차례로 돈다):
+#   area: 'all' 닿는 상대 모두 / 'front' 상대 앞줄 모두 (도발에 끌리지 않는다)
+#   charge: 한 턴 힘을 모으고(예고) 다음 턴에 쓴다. 그 사이 수비로 버틸 수 있다
+#   bind: 다음 턴 이동 못 함 / burn: (턴 수) 턴이 끝날 때마다 화상 피해 / weak: 다음 턴 주는 피해 x WEAK_MUL
 SKILLS = {
     'basic': {'name': '평타', 'power': 1.0, 'reach': None},
     'taunt': {'name': '도발', 'self': True},
-    # 보스 부위 공격 (몬스터 attack)
-    'flame': {'name': '불꽃 휘두르기', 'power': 1.0, 'reach': None},
+    'flame': {'name': '불꽃 휘두르기', 'power': 1.0, 'reach': None, 'burn': 2},
+    'flame_wave': {'name': '불길 휩쓸기', 'power': 0.7, 'reach': None, 'area': 'front', 'burn': 1},
     'vine': {'name': '덩굴 묶기', 'power': 0.8, 'reach': None, 'bind': True},
-    'splash': {'name': '물방울 뿌리기', 'power': 0.5, 'reach': 'far', 'area': True},
+    'thorn': {'name': '가시 덩굴', 'power': 1.1, 'reach': None, 'weak': True},
+    'splash': {'name': '물방울 뿌리기', 'power': 0.5, 'reach': 'far', 'area': 'all'},
+    'drip': {'name': '물방울 떨구기', 'power': 1.0, 'reach': 'far', 'weak': True},
     'tackle': {'name': '쿵 박치기', 'power': 1.0, 'reach': None},
-    'drip': {'name': '물방울 떨구기', 'power': 1.0, 'reach': 'far'},
+    'stomp': {'name': '쿵쿵 밟기', 'power': 0.9, 'reach': None, 'area': 'front', 'charge': True},
+    'burst': {'name': '세 색 폭발', 'power': 1.4, 'reach': 'far', 'area': 'all', 'charge': True},
 }
+STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화'}
 ROLE_SKILLS = {'tank': ['taunt']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
 
@@ -94,7 +107,12 @@ class Fighter:
         self.boost = False
         self.defending = False
         self.attack_skill = st.get('attack', 'basic')   # 적: 공격할 때 쓰는 스킬
-        self.passive = st.get('passive', False)        # 적: 아무것도 하지 않는다 (보스 핵)
+        self.pattern = list(st.get('pattern') or [self.attack_skill])   # 적: 차례로 쓰는 스킬
+        self.pi = 0                                    # 패턴에서 다음에 쓸 차례
+        self.charging = None                           # 힘을 모으는 중인 스킬 (다음 턴에 쓴다)
+        self.passive = st.get('passive', False)        # 적: 아무것도 하지 않는다
+        self.burn = []                                 # 화상: [[남은 턴, 피해], ...]
+        self.weak = 0                                  # 이 턴까지 약화 (주는 피해 x WEAK_MUL)
         self.boss = st.get('boss')                     # 부위 보스 이름 (같은 보스의 부위끼리 같다)
         self.core = st.get('core', False)
         self.guard = st.get('guard', False)            # 핵을 감싸는 부위 (팔)
@@ -114,6 +132,17 @@ class Fighter:
     def info(self):
         return {'element': self.element, 'strength': self.strength}
 
+    def statuses(self, rnd):
+        """지금 걸린 상태 이상 이름들 (rnd: 지금 턴)."""
+        out = []
+        if self.bound >= rnd:
+            out.append('bind')
+        if self.burn:
+            out.append('burn')
+        if self.weak >= rnd:
+            out.append('weak')
+        return out
+
 
 def _element_mul(a, d):
     return stats.element_mul(a.info(), d.info())
@@ -129,6 +158,7 @@ class Battle:
         self.plans = {}                       # Fighter → 행동 {'actor', 'kind', 'target', 'skill'}
         self.taunters = {}                    # 편 → 이번 턴 도발한 유닛
         self.planned = []                     # 고른 순서 (되돌리기용)
+        self.end_burns = []                   # 지난 턴 끝에 화상으로 입은 피해 [(유닛, 피해)]
         for c in self.enemies + self.allies:
             if c.core:
                 c.guards = [g for g in self.side(c.side) if g.guard and g.boss == c.boss]
@@ -205,6 +235,12 @@ class Battle:
     def area(self, skill):
         return SKILLS[skill].get('area', False)
 
+    def area_targets(self, f, skill):
+        """범위 스킬이 맞히는 상대들: 'front' 앞줄 모두, 'all' 닿는 상대 모두."""
+        if self.area(skill) == 'front':
+            return [x for x in self.alive(self.foe_side(f)) if x.slot in FRONT]
+        return self.targets(f, skill)
+
     # ------------------------------------------------------------ 고르기
     def planner(self):
         """지금 행동을 고를 아군 (다 골랐으면 None)."""
@@ -272,7 +308,7 @@ class Battle:
     def plan_enemies(self):
         reserved = set()
         for e in self.alive('enemy'):
-            if e.passive:
+            if e.passive or e.locked:   # 감싸인 핵은 드러날 때까지 잠자코 있다
                 continue
             front = e.slot - 3
             if (not e.boss and e.reach == 'near' and e.slot >= 3   # 부위는 자리를 스스로 옮기지 않는다
@@ -281,18 +317,26 @@ class Battle:
                 reserved.add(front)
                 self.plans[e] = {'actor': e, 'kind': 'move', 'target': front, 'skill': 'basic'}
                 continue
-            sk = e.attack_skill
+            sk = e.charging or self.next_skill(e)
+            if SKILLS[sk].get('charge') and not e.charging:   # 큰 기술: 이번 턴은 힘을 모은다 (예고)
+                self.plans[e] = {'actor': e, 'kind': 'charge', 'target': None, 'skill': sk}
+                continue
             kind = 'attack' if sk == 'basic' else 'skill'
             if self.area(sk):
                 target = None
-                ok = bool(self.targets(e, sk))
+                ok = bool(self.area_targets(e, sk))
             else:
                 target = self.pick_target(e, sk)
                 ok = target is not None
             if ok:
                 self.plans[e] = self.action(e, kind, target, sk)
+                e.pi += 1
             else:
                 self.plans[e] = {'actor': e, 'kind': 'defend', 'target': None, 'skill': 'basic'}
+
+    def next_skill(self, e):
+        """패턴에서 이번에 쓸 스킬 (쓰면 plan_enemies 가 다음 차례로 넘긴다)."""
+        return e.pattern[e.pi % len(e.pattern)]
 
     def pick_target(self, e, skill='basic'):
         tgts = self.targets(e, skill)
@@ -359,10 +403,15 @@ class Battle:
             if a['skill'] == 'taunt':
                 self.taunters[f.side] = f
             return {'kind': a['skill']}
-        if kind == 'skill' and self.area(a['skill']):   # 닿는 상대 모두
-            hits = [self.hit(f, x, a['skill']) for x in self.targets(f, a['skill'])]
+        if kind == 'charge':   # 힘을 모은다: 다음 턴에 쓴다
+            f.charging = a['skill']
+            return {'kind': 'charge', 'skill': a['skill']}
+        if kind == 'skill' and f.charging == a['skill']:
+            f.charging = None
+        if kind == 'skill' and self.area(a['skill']):   # 범위: 앞줄 모두 / 닿는 상대 모두
+            hits = [self.hit(f, x, a['skill']) for x in self.area_targets(f, a['skill'])]
             f.boost = False
-            return {'kind': 'area', 'hits': hits}
+            return {'kind': 'area', 'skill': a['skill'], 'hits': hits}
         if t is None:   # 노린 칸이 비었다 (이동해서 피함)
             f.boost = False
             return {'kind': 'attack', 'miss': True, 'cell': a['cell']}
@@ -371,16 +420,26 @@ class Battle:
         return dict(r, kind='attack')
 
     def hit(self, f, t, skill):
-        """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'fallen', 'sunk'}."""
+        """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'statuses', 'fallen', 'sunk'}.
+        statuses: 새로 건 상태 이상 ('bind' / 'burn' / 'weak')."""
         dmg = self.damage(f, t, skill)
         t.hp = max(0, t.hp - dmg)
         r = {'target': t, 'dmg': dmg, 'mul': _element_mul(f, t), 'killed': not t.alive, 'bound': False, 'fallen': [],
-             'sunk': []}
+             'sunk': [], 'statuses': []}
         if t.stack is not None and not t.alive:   # 탑 칸이 쓰러지면 위 칸들이 내려앉는다
             r['sunk'] = self.sink(t)
-        if SKILLS[skill].get('bind') and t.alive:
-            t.bound = self.round + 1
-            r['bound'] = True
+        sk = SKILLS[skill]
+        if t.alive:
+            if sk.get('bind'):
+                t.bound = self.round + 1
+                r['bound'] = True
+                r['statuses'].append('bind')
+            if sk.get('burn'):
+                t.burn.append([sk['burn'], max(1, round(f.atk * BURN_RATE))])
+                r['statuses'].append('burn')
+            if sk.get('weak'):
+                t.weak = self.round + 1
+                r['statuses'].append('weak')
         if t.core and not t.alive:   # 핵이 쓰러지면 보스가 무너진다
             for p in self.side(t.side):
                 if p.boss == t.boss and p.alive:
@@ -389,8 +448,16 @@ class Battle:
         return r
 
     def end_round(self):
+        """턴을 끝낸다: 화상 피해를 주고 다음 턴 고르기로. 화상으로 입은 피해 [(유닛, 피해)] 를 돌려준다."""
+        burns = []
         for f in self.allies + self.enemies:
             f.defending = False
+            if f.burn and f.alive:
+                dmg = sum(d for _, d in f.burn)
+                f.hp = max(0, f.hp - dmg)
+                burns.append((f, dmg))
+            f.burn = [[n - 1, d] for n, d in f.burn if n > 1 and f.alive]
+        self.end_burns = burns
         self.plans, self.planned = {}, []
         self.taunters = {}
         self.round += 1
@@ -401,6 +468,8 @@ class Battle:
         mul = _element_mul(attacker, target) * SKILLS[skill]['power']
         if attacker.boost:
             mul *= POWER_UP
+        if attacker.weak == self.round:   # 맞은 다음 턴에만
+            mul *= WEAK_MUL
         if target.defending:
             mul *= DEFEND_MUL
         if self.taunting(target):

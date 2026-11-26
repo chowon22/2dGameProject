@@ -348,6 +348,95 @@ class BossTest(unittest.TestCase):
         self.assertNotIn(p['chief_flame'], b.plans)
 
 
+class PatternTest(unittest.TestCase):
+    """보스 패턴·힘 모으기·상태 이상."""
+
+    def make(self, sid, ally_stats, ally_slots):
+        allies = [battle.Fighter('ally', ally_slots[i], s) for i, s in enumerate(ally_stats)]
+        enemies = [battle.Fighter('enemy', e['slot'], e, e) for e in stages.enemies(sid)]
+        b = battle.Battle(allies, enemies, random.Random(7))
+        return b, {e.ref['mid']: e for e in b.enemies}
+
+    def round_(self, b):
+        for f in b.alive('ally'):
+            b.plan(f, 'defend')
+        for a in b.queue():
+            a, _ = b.prepare(a)
+            if a:
+                b.execute(a)
+        b.end_round()
+
+    def test_pattern_cycles(self):
+        b, p = self.make('0-7', [{'hp': 999, 'atk': 1, 'role': 'tank'}], [1])
+        used = []
+        for _ in range(4):
+            b.plan(b.allies[0], 'defend')
+            b.queue()
+            used.append(b.plans[p['chief_flame']]['skill'])
+            b.plans, b.planned, b.phase = {}, [], 'plan'
+        self.assertEqual(used, ['flame', 'flame_wave', 'flame', 'flame_wave'])
+
+    def test_charge_then_release(self):
+        b, p = self.make('0-4', [{'hp': 999, 'atk': 1, 'role': 'tank'}, {'hp': 999, 'atk': 1, 'role': 'melee'}], [1, 0])
+        red = p['tower_red']
+        red.pi = 2                                                      # 다음은 쿵쿵 밟기 (힘 모으기)
+        b.plan(b.allies[0], 'defend'); b.plan(b.allies[1], 'defend')
+        b.queue()
+        self.assertEqual(b.plans[red]['kind'], 'charge')               # 이번 턴은 예고만
+        for a in sorted(b.plans.values(), key=b.order_key):
+            a, _ = b.prepare(a)
+            if a:
+                b.execute(a)
+        self.assertEqual(red.charging, 'stomp')
+        b.end_round()
+        b.plan(b.allies[0], 'defend'); b.plan(b.allies[1], 'defend')
+        b.queue()
+        self.assertEqual(b.plans[red]['skill'], 'stomp')
+        a, _ = b.prepare(b.plans[red])
+        r = b.execute(a)
+        self.assertEqual(r['kind'], 'area')
+        self.assertEqual({h['target'] for h in r['hits']}, set(b.allies))   # 앞줄 모두
+        self.assertIsNone(red.charging)
+
+    def test_core_wakes_when_revealed(self):
+        b, p = self.make('0-7', [{'hp': 999, 'atk': 1, 'role': 'tank'}], [1])
+        core = p['chief_core']
+        p['chief_flame'].hp = p['chief_vine'].hp = 0
+        b.plan(b.allies[0], 'defend')
+        b.queue()
+        self.assertEqual(b.plans[core]['kind'], 'charge')              # 드러나면 세 색 폭발을 모은다
+        self.assertEqual(b.plans[core]['skill'], 'burst')
+
+    def test_burn_ticks(self):
+        b, p = self.make('0-7', [{'hp': 100, 'atk': 1, 'role': 'tank'}], [0])
+        hero, flame = b.allies[0], p['chief_flame']
+        r = b.hit(flame, hero, 'flame')
+        self.assertIn('burn', r['statuses'])
+        hp = hero.hp
+        b.end_round()
+        self.assertLess(hero.hp, hp)                                    # 턴이 끝나면 화상
+        self.assertEqual(b.end_burns[0][0], hero)
+        hp = hero.hp
+        b.end_round()
+        self.assertLess(hero.hp, hp)                                    # 2턴 동안
+        hp = hero.hp
+        b.end_round()
+        self.assertEqual(hero.hp, hp)                                   # 그다음엔 끝
+        self.assertNotIn('burn', hero.statuses(b.round))
+
+    def test_weak_lowers_damage(self):
+        b, p = self.make('0-7', [{'hp': 100, 'atk': 20, 'role': 'melee'}], [0])
+        hero, flame = b.allies[0], p['chief_flame']
+        normal = b.damage(hero, flame)
+        b.hit(p['chief_wings'], hero, 'drip')
+        self.assertEqual(b.damage(hero, flame), normal)                 # 이번 턴은 아직
+        b.end_round()
+        self.assertIn('weak', hero.statuses(b.round))
+        self.assertLess(b.damage(hero, flame), normal)                  # 다음 턴 약화
+        b.end_round()
+        self.assertEqual(b.damage(hero, flame), normal)
+
+
 class TowerTest(unittest.TestCase):
     """0-4 중간보스 운반자 탑: 아래 칸이 쓰러지면 위 칸들이 내려앉는다."""
 

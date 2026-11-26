@@ -11,6 +11,8 @@
 - 해내기: 다 고르면 적도 고르고 이동 → 수비·지원 → 공격 순서로, 단계마다 스피드 빠른 순 (아군·적 섞어서)
   근딜은 달려가 휘두르고, 원딜은 제자리에서 화살을 쏜다 (화살이 닿는 순간 피해)
   공격은 고를 때 그 유닛이 서 있던 칸을 노린다: 그 칸이 비었으면 빈칸에 휘두르고 '빗나갔다!'
+- 보스 패턴: 큰 기술은 한 턴 힘을 모으며 예고(부위 위 "… 준비 중!", 위쪽 경고)하고 다음 턴에 쓴다. 상태 이상(묶임·화상·약화)은 머리 위에,
+  화상 피해는 턴이 끝날 때
 - 체력바 대신 그림이 흐려진다 (PRD 1.4: 그림이 곧 체력): 맞으면 바로 반투명, 체력이 줄수록 더 흐리게. 발밑에 네모 체력바
 - 잉크: 몬스터를 쓰러뜨리는 그 순간 떨어뜨린 잉크를 바로 받는다 (지거나 도망가도 받은 건 그대로)
 - 끝: 승리면 다음 스테이지가 열리고, 처음 깬 스테이지면 첫 클리어 보너스 잉크를 더 받는다. 돌아가기 → 스테이지 고르기
@@ -60,7 +62,11 @@ SKILL_Y, SKILL_GAP = 528, 184              # 스킬 고르기 줄
 GUARD = (110, 120, 200)                    # 수비 글씨 색
 TAUNT_TIME = 0.55                          # 도발: 방패를 들고 콩콩 뛰는 시간
 TAUNT_COLOR = (214, 100, 70)
-PLAN_WORDS = {'move': '이동', 'defend': '수비', 'attack': '공격', 'skill': '스킬', 'support': '지원', 'wait': '넘기기'}
+PLAN_WORDS = {'move': '이동', 'defend': '수비', 'attack': '공격', 'skill': '스킬', 'support': '지원', 'wait': '넘기기',
+              'charge': '힘 모으기'}
+CHARGE_TIME = 0.8                          # 힘 모으기 연출 시간
+WARN = (226, 120, 40)                      # 힘 모으기 예고 글씨 색
+STATUS_COLORS = {'bind': (80, 150, 80), 'burn': (214, 96, 60), 'weak': (110, 120, 200)}
 LUNGE = 0.42                               # 상대 쪽으로 다가가는 정도
 FADE_IN = 0.3
 HURT_MIN = stats.HURT_MIN                  # 쓰러질 때 여기서부터 사라진다
@@ -465,7 +471,25 @@ def next_action():
         if why:
             v = view_of(planned['actor'])
             popups.append([why, v['x'], v['y'] + 140, 1.0, SOFT])
+    end_round()
+
+
+def end_round():
+    """턴 끝: 화상 피해를 보여 주고, 그걸로 끝났는지 본다."""
+    global result, reward
     battle_state.end_round()
+    for f, dmg in battle_state.end_burns:
+        v = view_of(f)
+        v['shake'] = HIT_FLASH
+        popups.append([f'-{dmg} 화상', v['x'], v['y'] + 110, 1.2, STATUS_COLORS['burn']])
+        if f.side == 'enemy' and not f.alive:
+            collect(f, v)
+    res = battle_state.result()
+    if res and not result:
+        result = res
+        if res == 'win':
+            reward = stages.clear(save_data.current, stage_id)
+        save_hp()
 
 
 def start(a):
@@ -481,7 +505,8 @@ def start(a):
         else:
             kind = 'attack'
     dur, hit = {'shoot': (SHOOT_TIME, SHOOT_TIME * SHOOT_HIT), 'move': (MOVE_TIME, 0.0),
-                'defend': (DEFEND_TIME, 0.0), 'taunt': (TAUNT_TIME, 0.0)}.get(kind, (ACT_TIME, HIT_AT))
+                'defend': (DEFEND_TIME, 0.0), 'taunt': (TAUNT_TIME, 0.0),
+                'charge': (CHARGE_TIME, CHARGE_TIME * 0.5)}.get(kind, (ACT_TIME, HIT_AT))
     anim = {'kind': kind, 'act': a, 'actor': f, 'target': a['target'], 't': 0.0, 'done': False,
             'dur': dur, 'hit': hit}
     if kind == 'move':   # 칸은 바로 옮기고, 그림은 깡충 뛰어 따라간다
@@ -508,9 +533,15 @@ def apply_hit():
     if r['kind'] == 'taunt':
         popups.append(['도발! 나를 쳐라!', av['x'], av['y'] + 120, 1.1, TAUNT_COLOR])
         return
-    if r['kind'] == 'area':   # 닿는 상대 모두
+    if r['kind'] == 'charge':   # 예고: 다음 턴에 큰 기술
+        popups.append([f'{battle.SKILLS[r["skill"]]["name"]} 준비!', av['x'], av['y'] + 90, 1.8, WARN])
+        return
+    if r['kind'] == 'area':   # 범위: 앞줄 모두 / 닿는 상대 모두
         for h in r['hits']:
             show_hit(a, h)
+        if r['skill'] != 'splash':   # 물방울 뿌리기는 물방울이 날아가니 따로 안 적는다
+            word = '앞줄 모두!' if battle.SKILLS[r['skill']]['area'] == 'front' else '모두에게!'
+            popups.append([f'{battle.SKILLS[r["skill"]]["name"]}  {word}', av['x'], av['y'] + 90, 1.4, WARN])
         return
     if r.get('miss'):   # 노린 칸이 비었다
         x, y = target_xy(a)
@@ -532,6 +563,10 @@ def show_hit(a, r):
         popups.append(['도발에 끌려왔다!', tv['x'], tv['y'] + 170, 1.0, TAUNT_COLOR])
     if r.get('bound'):
         popups.append(['덩굴에 묶였다!', tv['x'], tv['y'] + 170, 1.2, BIND_COLOR])
+    for s in r.get('statuses', []):
+        if s != 'bind':
+            popups.append([f'{battle.STATUS_NAMES[s]}!', tv['x'], tv['y'] + (200 if s == 'burn' else 230), 1.2,
+                           STATUS_COLORS[s]])
     if r['target'].defending or battle_state.taunting(r['target']):
         popups.append(['막았다!', tv['x'], tv['y'] + 140, 1.0, GUARD])
     elif r['mul'] > 1:
@@ -733,12 +768,21 @@ def draw_labels(v):
     x, y = v['x'] + dx, v['y'] + dy
     actor = battle_state.planner() if planning() else None
     head = head_y(v) + dy
-    if battle_state.taunting(f):
-        text.draw('도발 중', x, head + 56, 18, TAUNT_COLOR, 'c')
-    elif f.defending and f.alive:
-        text.draw('수비 중', x, head + 56, 18, GUARD, 'c')
-    elif f.bound >= battle_state.round and f.alive:
-        text.draw('묶임', x, head + 56, 18, BIND_COLOR, 'c')
+    if f.alive:   # 상태: 힘 모으는 중(예고) / 도발·수비 + 상태 이상
+        if f.charging:
+            text.draw(f'{battle.SKILLS[f.charging]["name"]} 준비 중!', x, head + 58 + 3 * math.sin(t * 8), 20, WARN, 'c')
+        else:
+            words, col = [], None
+            if battle_state.taunting(f):
+                words, col = ['도발 중'], TAUNT_COLOR
+            elif f.defending:
+                words, col = ['수비 중'], GUARD
+            for s in f.statuses(battle_state.round):
+                words.append(f'{battle.STATUS_NAMES[s]} {len(f.burn)}' if s == 'burn' and len(f.burn) > 1
+                             else battle.STATUS_NAMES[s])
+                col = col or STATUS_COLORS[s]
+            if words:
+                text.draw(' · '.join(words), x, head + 56, 18, col, 'c')
     if f.alive:   # 이름: 머리 위 (보스 부위는 체력바 바로 위)
         text.draw(v['name'], x, head + 12, 18, INK if f.side == 'ally' else ENEMY_NAME, 'c', alpha=max(a, 0.6))
     if f is actor:
@@ -793,6 +837,8 @@ def part_angle(v):
     f = v['f']
     if f.core:
         return 0.0
+    if charging(f):   # 힘을 모으며 부르르
+        return 0.05 * math.sin(t * 40) * (TOWER_SWAY if f.stack is not None else 1)
     wing = f.reach == 'far'
     a = 0.07 * math.sin(t * 3.2) if wing else 0.035 * math.sin(t * 1.8 + v['z'])
     if anim and anim['actor'] is f and anim['kind'] == 'enemy':
@@ -803,6 +849,24 @@ def part_angle(v):
     if f.stack is not None:   # 탑 칸: 발밑을 축으로 기우뚱 (뒤로 젖혔다가 앞으로 박치기)
         a *= TOWER_SWAY
     return a
+
+
+def charging(f):
+    """힘을 모으는 중이거나 지금 힘 모으기 연출 중."""
+    return bool(f.charging) or bool(anim and anim['actor'] is f and anim['kind'] == 'charge')
+
+
+def part_scale(v):
+    """몸통(핵)은 돌지 않는 대신 부풀었다 줄어든다: 힘을 모을 때 두근두근, 터뜨릴 때 크게 한 번."""
+    f = v['f']
+    if not f.core:
+        return 1.0
+    k = 1.0
+    if charging(f):
+        k += 0.035 * (1 + math.sin(t * 9))
+    if anim and anim['actor'] is f and anim['kind'] == 'enemy':
+        k += 0.12 * math.sin(min(1.0, anim['t'] / anim['dur']) * math.pi)
+    return k
 
 
 def draw_part(v, alpha):
@@ -819,7 +883,8 @@ def draw_part(v, alpha):
         dx, dy = cx - px, cy - py
         cx, cy = px + dx * math.cos(a) - dy * math.sin(a), py + dx * math.sin(a) + dy * math.cos(a)
     img.opacify(alpha)
-    img.composite_draw(a, '', cx, cy, img.w, img.h)
+    k = part_scale(v)
+    img.composite_draw(a, '', cx, cy, img.w * k, img.h * k)
     img.opacify(1)
 
 
@@ -937,9 +1002,15 @@ def draw_hud():
                'attack': f'{name}: 누구를 칠까요?' + ('' if f.reach == 'far' else ' (가까운 앞줄만)'),
                'support': f'{name}: 누구를 도울까요?',
                'part': f'{name}: 어느 부위를 칠까요?'}.get(mode, f'{name}: 무엇을 할까요?')
+        warn = next((e for e in battle_state.alive('enemy') if e.charging), None)
+        if warn:   # 예고: 다음에 큰 기술이 온다
+            text.draw(f'다음 턴 {view_of(warn)["name"]}의 {battle.SKILLS[warn.charging]["name"]}!  수비하면 피해가 줄어요',
+                      W / 2, 646, 20, WARN, 'c')
     elif battle_state.phase == 'run' and anim:
         act = anim['act']
         word = battle.SKILLS[act['skill']]['name'] if act['kind'] == 'skill' else PLAN_WORDS.get(act['kind'], '')
+        if act['kind'] == 'charge':
+            word = battle.SKILLS[act['skill']]['name'] + ' 준비'
         msg = f'{label(view_of(anim["actor"]))} {word}!'
     else:
         msg = ''
