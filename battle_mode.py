@@ -8,6 +8,7 @@
   · 스킬 → 스킬 이름 줄에서 고르기 → (적에게 쓰는 스킬이면) 칠 적. 자기에게 쓰는 스킬(도발)은 바로
   · 지원(서포터) → 도울 아군 / 넘기기. 행동 버튼 없이 적을 바로 눌러도 공격
   · 되돌리기: 앞 아군의 고르기를 다시. 오른쪽 클릭·Esc: 고르던 것 취소
+- 설정 버튼(왼쪽 아래) / 고르는 중이 아닐 때 Esc: 설정 창 (도망은 도망가기 버튼으로만)
   고른 행동은 아군 이름 옆에 (안 골랐으면 '행동 전')
 - 해내기: 다 고르면 적도 고르고 이동 → 수비·지원 → 공격 순서로, 단계마다 스피드 빠른 순 (아군·적 섞어서)
   근딜은 달려가 휘두르고, 원딜은 제자리에서 화살을 쏜다 (화살이 닿는 순간 피해)
@@ -256,7 +257,9 @@ def init():
     skill_buttons = []
     bottom_buttons = {'undo': Button(730, 52, 'button_undo.png', 'button_undo_hover.png', undo, 0.8, 'world'),
                       'skip': Button(930, 52, 'button_skip.png', 'button_skip_hover.png', skip, 0.0, 'world'),
-                      'flee': Button(1130, 52, 'button_flee.png', 'button_flee_hover.png', leave, 0.4, 'world')}
+                      'flee': Button(1130, 52, 'button_flee.png', 'button_flee_hover.png', leave, 0.4, 'world'),
+                      'settings': Button(95, 52, 'button_settings.png', 'button_settings_hover.png', open_settings,
+                                         1.2, 'common')}
     end_button = Button(W / 2, 300, 'button_return.png', 'button_return_hover.png', leave, 0.0, 'world')
     result, reward, hover, hover_slot, hover_boss = None, {}, None, None, False
     gained = {}
@@ -283,6 +286,11 @@ def save_hp():
     for f in battle_state.allies:
         hp[f.home] = f.hp / f.max_hp
     save_data.save_current()
+
+
+def open_settings():
+    import settings_mode   # 설정 창은 쓸 때 부른다
+    game_framework.push_mode(settings_mode)
 
 
 def leave():
@@ -315,6 +323,7 @@ def visible_buttons():
             out.append(bottom_buttons['undo'])
     if not result:
         out.append(bottom_buttons['flee'])
+        out.append(bottom_buttons['settings'])
     return out
 
 
@@ -642,8 +651,8 @@ def handle_events():
         elif event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE:
             if mode:
                 cancel()
-            else:
-                leave()
+            else:   # 도망은 도망가기 버튼으로만 (Esc 는 설정)
+                open_settings()
                 return
         elif event.type == SDL_MOUSEMOTION:
             mx, my = title_mode.to_canvas(event)
@@ -1085,6 +1094,13 @@ def draw_result():
 
 def draw():
     clear_canvas()
+    draw_scene()
+    title_mode.draw_cursor()
+    update_canvas()
+
+
+def draw_scene():
+    """전투 화면 (커서 빼고). 위에 설정 창이 떠도 뒤에 이대로 보인다."""
     draw_background()
     draw_move_spots()
     draw_boss()
@@ -1098,7 +1114,7 @@ def draw():
         text.draw(msg, x, y, 30, col, 'c', alpha=min(1.0, left * 2))
     draw_hud()
     for b in visible_buttons():
-        b.draw(0.7 if getattr(b, 'why', '') else 1.0)   # 못 치는 부위는 흐리게
+        b.draw()
         if getattr(b, 'skill', None):
             text.draw(battle.SKILLS[b.skill]['name'], b.x, b.y, 26, INK, 'c')
     draw_result()
@@ -1107,5 +1123,3 @@ def draw():
         f.opacify(1 - t / FADE_IN)
         f.draw(W / 2, H / 2, W, H)
         f.opacify(1)
-    title_mode.draw_cursor()
-    update_canvas()

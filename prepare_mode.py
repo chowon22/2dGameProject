@@ -8,6 +8,7 @@
 - 출발하기!: 월드 고르기(world_mode) → 스테이지 → 출전 준비 → 전투
 - 유닛 추가하기: 그 위에 유닛 그리기 화면(draw_mode)을 띄운다
 - 내 유닛: 그 위에 내 유닛 화면(units_mode)을 띄운다 — 가진 잉크 안에서 데리고 갈 유닛을 고른다
+- 설정: 그 위에 설정 창(settings_mode)을 띄운다 (배경음·효과음 크기 등)
 - 타이틀로 / ESC: 저장하고 타이틀로. 나갈 때(창 닫기 포함) 저장한다
 """
 from pico2d import (clear_canvas, update_canvas, get_events, hide_cursor,
@@ -77,6 +78,11 @@ def depart():
     game_framework.push_mode(world_mode)
 
 
+def open_settings():
+    import settings_mode   # 설정 창은 쓸 때 부른다
+    game_framework.push_mode(settings_mode)
+
+
 def back_to_title():
     game_framework.change_mode(title_mode)
 
@@ -96,6 +102,8 @@ def init():
                for i, (name, action) in enumerate((('add_unit', add_unit), ('mix', soon('잉크 섞기')),
                                                    ('units', my_units), ('depart', depart)))]
     buttons.append(Button(W - 112, H - 52, 'button_back.png', 'button_back_hover.png', back_to_title, 1.3, 'prepare'))
+    buttons.append(Button(W - 292, H - 52, 'button_settings.png', 'button_settings_hover.png', open_settings, 1.7,
+                          'common'))
     splashes = []
     t = scroll = 0.0
     toast = None

@@ -1,8 +1,9 @@
-"""설정 창. 타이틀 위에 겹쳐 뜬다 (push_mode / pop_mode).
+"""설정 창. 타이틀·준비 화면·전투 위에 겹쳐 뜬다 (push_mode / pop_mode). 뒤에는 연 화면이 멈춘 채 보인다
+(그 화면의 draw_scene, 없으면 타이틀 그림).
 
 - 배경음·효과음: 막대를 클릭하거나 끌어서 0~100% 조절
 - 붓자국 효과·빛 입자 효과: 클릭해서 켜고 끄기
-- 닫기 / ESC: 저장하고 타이틀로
+- 닫기 / ESC: 저장하고 연 화면으로
 """
 from pico2d import (clear_canvas, update_canvas, get_events,
                     SDL_QUIT, SDL_KEYDOWN, SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT,
@@ -30,6 +31,12 @@ dim = panel = track = track_fill = knob = toggle_on = toggle_off = None
 close_button = None
 dragging = None
 t = 0.0
+
+
+def below():
+    """이 창을 연 화면 (쌓인 화면의 바로 아래)."""
+    stack = game_framework.stack
+    return stack[-2] if len(stack) >= 2 else title_mode
 
 
 def close():
@@ -134,13 +141,14 @@ def handle_events():
 def update():
     global t
     t += game_framework.frame_time
-    title_mode.update_ambient()
+    if below() is title_mode:   # 타이틀 뒤 비눗방울·빛 입자는 계속 떠다닌다
+        title_mode.update_ambient()
     close_button.update()
 
 
 def draw():
     clear_canvas()
-    title_mode.draw_scene()
+    getattr(below(), 'draw_scene', title_mode.draw_scene)()
 
     k = min(1.0, t / OPEN_TIME)
     k = 1 - (1 - k) ** 3
