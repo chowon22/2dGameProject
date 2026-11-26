@@ -14,6 +14,7 @@ from pico2d import (clear_canvas, update_canvas, get_events, SDL_QUIT, SDL_KEYDO
 import game_framework
 import prepare_mode
 import save_data
+import sound
 import stages
 import text
 import title_mode
@@ -53,8 +54,10 @@ def card_pos(wid):
 
 
 def say(msg):
+    """쪽지 (잠김·준비 중 같은 안 된다는 말뿐이라 안 된다는 소리와 함께)."""
     global toast
     toast = (msg, TOAST_TIME)
+    sound.sfx('deny')
 
 
 # ---------------------------------------------------------------- 행동
@@ -72,6 +75,7 @@ def open_world(wid):
         say(f'잠김 | 에피소드 {wid - 1} 클리어 필요')
         return
     world = wid
+    sound.sfx('page')
 
 
 def open_stage(sid):
@@ -83,6 +87,7 @@ def open_stage(sid):
         say('잠김 | 이전 스테이지 클리어 필요')
         return
     units_mode.stage_id = sid
+    sound.sfx('select')
     game_framework.push_mode(units_mode)
 
 

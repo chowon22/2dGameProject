@@ -2,6 +2,7 @@
 import math
 
 import game_framework
+import sound
 from assets import image
 
 HIT_MARGIN_W, HIT_MARGIN_H = 36, 32  # 이미지 둘레의 빛 번짐 여백은 클릭 범위에서 뺀다
@@ -16,6 +17,7 @@ class Button:
         self.hovered = False
         self.scale = 1.0
         self.t = phase  # 버튼마다 흔들림 박자를 다르게
+        self.sound = 'click'   # 누를 때 소리 (None 이면 소리 없음)
 
     def contains(self, mx, my):
         return (abs(mx - self.x) <= (self.normal.w - HIT_MARGIN_W) / 2 and
@@ -26,6 +28,8 @@ class Button:
 
     def click(self, mx, my):
         if self.contains(mx, my):
+            if self.sound:
+                sound.sfx(self.sound)
             self.on_click()
             return True
         return False

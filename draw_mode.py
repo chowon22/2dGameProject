@@ -31,6 +31,7 @@ import name_field
 import painter
 import prepare_mode
 import save_data
+import sound
 import stat_view
 import stats
 import text
@@ -211,9 +212,12 @@ def build_sheets(keep=True):
     edits = []
 
 
-def say(msg):
+def say(msg, snd='deny'):
+    """쪽지 + 소리 (기본은 안 된다는 소리)."""
     global toast
     toast = (msg, TOAST_TIME)
+    if snd:
+        sound.sfx(snd)
 
 
 def record(*which):
@@ -276,13 +280,14 @@ def save_unit():
     clear_paper()
     global preset_first
     preset_first = None   # 새로 저장한 것이 보이게 맨 끝으로
-    say(f'프리셋 저장 | {frames.BODY_NAMES[body]} {frames.get(frame_id)["name"]}')
+    say(f'프리셋 저장 | {frames.BODY_NAMES[body]} {frames.get(frame_id)["name"]}', 'save')
 
 
 def undo():
     while edits:
         which = edits.pop()
         if any([sheets[i].paper.undo() for i in which]):
+            sound.sfx('undo')
             return
     say('되돌릴 내용 없음')
 
@@ -369,12 +374,12 @@ def click(mx, my):
             return
     gone = deleter.click(preset_cards(), mx, my)
     if gone == 'asked':
-        say('한 번 더 누르면 삭제')
+        say('한 번 더 누르면 삭제', 'select')
         return
     if gone is not None:
         if gone == picked:
             picked = None   # 종이에 올려 둔 그림은 그대로 둔다
-        say('프리셋 삭제됨')
+        say('프리셋 삭제됨', 'delete')
         return
     for i, unit in enumerate(shown_units()):
         if unit_cards.hit(preset_x(i), PRESET_Y, mx, my):
@@ -387,6 +392,7 @@ def click(mx, my):
     for i, name in enumerate(TOOLS):
         if hit(ink_x(i), INK_Y, 70, 60, mx, my):
             pick_tool(name)
+            sound.sfx('drop')
             return
     for i, b in enumerate(frames.BODIES):
         if hit(body_x(i), INK_Y, 84, 42, mx, my):
@@ -396,6 +402,7 @@ def click(mx, my):
     if i is not None:
         painting = i
         sheets[i].paper.begin(*sheets[i].local(mx, my), tool)
+        sound.sfx('brush', 0.8)   # 붓을 종이에 댈 때 사각
         record(i)
 
 

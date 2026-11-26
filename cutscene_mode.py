@@ -25,6 +25,7 @@ from pico2d import (clear_canvas, update_canvas, get_events, hide_cursor,
 import game_framework
 import prepare_mode
 import save_data
+import sound
 import text
 import title_mode
 from assets import image
@@ -609,6 +610,7 @@ def advance():
         typed = 0.0
     else:
         phase, t = 'out', 0.0
+        sound.sfx('page')   # 다음 컷으로 종이를 넘긴다
 
 
 def skip():

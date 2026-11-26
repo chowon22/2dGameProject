@@ -34,6 +34,7 @@ import name_field
 import painter
 import prepare_mode
 import save_data
+import sound
 import stages
 import stats
 import text
@@ -153,9 +154,12 @@ def placeable(unit):
     return save_data.can_add(data(), unit)
 
 
-def say(msg):
+def say(msg, snd='deny'):
+    """쪽지 + 소리 (기본은 안 된다는 소리)."""
     global toast
     toast = (msg, TOAST_TIME)
+    if snd:
+        sound.sfx(snd)
 
 
 # ---------------------------------------------------------------- 행동
@@ -164,10 +168,12 @@ def pick(unit):
     if selected is not None:
         if save_data.place(data(), selected, unit['id']):
             selected = None
+            sound.sfx('place')
         else:
             say('잉크 부족')
         return
     if save_data.add_to_party(data(), unit['id']) is not None:
+        sound.sfx('place')
         return
     say('빈자리 없음 | 자리를 골라 교체' if None not in data()['party'] else '잉크 부족')
 
@@ -176,11 +182,13 @@ def click_slot(slot):
     global selected
     if selected is None:
         selected = slot
+        sound.sfx('select')
     elif selected == slot:
         selected = None
     else:
         save_data.swap_slots(data(), selected, slot)
         selected = None
+        sound.sfx('place')
 
 
 def pick_tab(name):
@@ -219,7 +227,7 @@ def heal(everyone):
         say('다친 유닛 선택' if save_data.hurt_slots(data()) else '다친 유닛 없음')
         return
     if save_data.heal(data(), slots, heal_cost(everyone)):
-        say('치료 완료')
+        say('치료 완료', 'support')
         selected = None
     else:
         say('잉크 부족')
@@ -234,6 +242,7 @@ def start_battle():
         say('전원 쓰러짐 | 치료 필요')
         return
     battle_mode.stage_id = stage_id
+    sound.sfx('confirm')
     game_framework.push_mode(battle_mode)
 
 
@@ -257,6 +266,7 @@ def init():
                Button(1150, 70, 'button_close.png', 'button_close_hover.png', close, 0.4, 'draw')]
     if stage_id:
         buttons.append(Button(1130, 392, 'button_start.png', 'button_start_hover.png', start_battle, 0.6, 'world'))
+        buttons[-1].sound = None   # 시작하면 confirm, 못 하면 deny (start_battle 이 낸다)
     heal_buttons = [Button(HEAL_X, HEAL_Y[0], 'button_heal.png', 'button_heal_hover.png', lambda: heal(False), 0.9, 'world'),
                     Button(HEAL_X, HEAL_Y[1], 'button_heal_all.png', 'button_heal_all_hover.png', lambda: heal(True),
                            1.1, 'world')]
@@ -371,11 +381,11 @@ def click(mx, my):
         return
     gone = deleter.click(visible(), mx, my)
     if gone == 'asked':
-        say('한 번 더 누르면 삭제')
+        say('한 번 더 누르면 삭제', 'select')
         return
     if gone is not None:
         row0 = min(row0, max_row0())
-        say('프리셋 삭제됨')
+        say('프리셋 삭제됨', 'delete')
         return
     for i, name in enumerate(TABS):
         if abs(mx - tab_x(i)) <= 62 and abs(my - LIST_Y) <= 24:
