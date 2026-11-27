@@ -51,6 +51,10 @@
 - 번개: 징징 두 번. 대상을 치고, 대상 옆 칸(neighbors)의 적 하나를 골라 CHAIN_POWER 로 한 번 더.
   옆에 아무도 없으면 두 번째 징도 대상에게
 - 얼음: 맞히면 FREEZE_CHANCE 로 얼린다
+- 풀: 턴이 끝날 때마다 자기 체력을 최대 체력 x GROW_RATE 만큼 채운다
+- 물: 맞은 적은 다음 턴 약화(주는 피해 x WEAK_MUL) + 느려짐(같은 단계에서 맨 뒤에 움직인다)
+- 독: 맞은 적은 POISON_TURNS 턴 동안 턴이 끝날 때마다 독 피해(공격력 x POISON_RATE). 다시 맞으면 겹쳐 걸린다
+- 화상·독으로 턴 끝에 쓰러진 탑 칸·핵도 칠 때처럼 내려앉고 무너진다 (end_fallen / end_sunk)
 """
 import math
 import random
@@ -76,6 +80,9 @@ BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 
 CHAIN_POWER = 0.3     # 번개: 두 번째 징의 피해 배율 (첫 번째는 원래대로)
 FREEZE_CHANCE = 0.4   # 얼음: 맞히면 얼릴 확률
 THAW_CHANCE = 0.5     # 얼림: 제 차례에 얼음을 깨고 움직일 확률
+GROW_RATE = 0.08      # 풀: 턴이 끝날 때마다 최대 체력의 이만큼 회복
+POISON_TURNS = 3      # 독: 이만큼 턴 동안
+POISON_RATE = 0.25    # 독: 턴이 끝날 때마다 (건 아군 공격력 x 이만큼) 피해
 
 # 'basic' 은 공격(평타), 나머지는 스킬 행동에서 고른다. reach None = 쓰는 유닛의 사거리 ('near' 앞줄만 / 'far' 모든 칸)
 # self True = 자기에게 쓰는 스킬 (대상 없음, 수비 단계)
@@ -98,7 +105,7 @@ SKILLS = {
     'stomp': {'name': '쿵쿵 밟기', 'power': 0.9, 'reach': None, 'area': 'front', 'charge': True},
     'burst': {'name': '세 색 폭발', 'power': 1.4, 'reach': 'far', 'area': 'all', 'charge': True},
 }
-STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화', 'freeze': '얼림'}
+STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화', 'freeze': '얼림', 'slow': '느려짐', 'poison': '독'}
 ROLE_SKILLS = {'tank': ['taunt'], 'melee': ['drain'], 'support': ['share']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
 
@@ -141,6 +148,8 @@ class Fighter:
         self.passive = st.get('passive', False)        # 적: 아무것도 하지 않는다
         self.burn = []                                 # 화상: [[남은 턴, 피해], ...]
         self.weak = 0                                  # 이 턴까지 약화 (주는 피해 x WEAK_MUL)
+        self.slow = 0                                  # 이 턴에 느려짐 (같은 단계에서 맨 뒤에)
+        self.poison = []                               # 독: [[남은 턴, 피해], ...]
         self.boss = st.get('boss')                     # 부위 보스 이름 (같은 보스의 부위끼리 같다)
         self.core = st.get('core', False)
         self.guard = st.get('guard', False)            # 핵을 감싸는 부위 (팔)
@@ -176,6 +185,10 @@ class Fighter:
             out.append('weak')
         if self.frozen:
             out.append('freeze')
+        if self.slow >= rnd:
+            out.append('slow')
+        if self.poison:
+            out.append('poison')
         return out
 
 
@@ -195,6 +208,8 @@ class Battle:
         self.planned = []                     # 고른 순서 (되돌리기용)
         self.focus = None                     # 눌러서 고른, 지금 행동을 정하는 아군
         self.end_burns = []                   # 지난 턴 끝에 화상으로 입은 피해 [(유닛, 피해)]
+        self.end_poisons, self.end_grows = [], []   # 지난 턴 끝 독 피해 / 풀 회복 [(유닛, 양)]
+        self.end_fallen, self.end_sunk = [], []     # 지난 턴 끝 피해로 무너진 부위 / 내려앉은 탑 칸
         self.ink = dict(ink) if ink is not None else None   # 지원 치료에 쓸 수 있는 잉크 {색: 양} (None 이면 공짜)
         self.defer_scorch = False             # 불 원소 화상 피해를 미뤄 두고 scorch() 로 따로 줄지 (전투 화면)
         for c in self.enemies + self.allies:
@@ -442,7 +457,7 @@ class Battle:
 
     def order_key(self, a):
         f = a['actor']
-        return self.step(a), -f.speed, f.side != 'ally', f.slot
+        return self.step(a), f.slow == self.round, -f.speed, f.side != 'ally', f.slot   # 느려지면 같은 단계 맨 뒤
 
     def queue(self):
         """적도 고르고, 이번 턴 해낼 행동들을 순서대로 (이동 → 수비·지원 → 공격, 단계마다 스피드 순)."""
@@ -520,7 +535,7 @@ class Battle:
         return dict(r, kind='attack')
 
     def effect(self, f):
-        """f 가 칠 때 붙는 원소 효과 (아군만): 'fire' / 'lightning' / 'ice' / None."""
+        """f 의 원소 효과 (아군만): 'fire' / 'grass' / 'water' / 'lightning' / 'ice' / 'poison' / None."""
         return f.element if f.side == 'ally' else None
 
     def chain(self, f, t, slot, skill):
@@ -552,6 +567,12 @@ class Battle:
         if t.alive and self.effect(f) == 'ice' and not t.frozen and self.rng.random() < FREEZE_CHANCE:
             t.frozen = True
             r['statuses'].append('freeze')
+        if t.alive and self.effect(f) == 'water':   # 물: 다음 턴 약화 + 느려짐
+            t.weak = t.slow = self.round + 1
+            r['statuses'] += ['weak', 'slow']
+        if t.alive and self.effect(f) == 'poison':   # 독: 몇 턴 동안 턴 끝마다
+            t.poison.append([POISON_TURNS, max(1, round(f.atk * POISON_RATE))])
+            r['statuses'].append('poison')
         r['sunk'] = self.sink(t) if t.stack is not None and not t.alive else []   # 탑 칸이 쓰러지면 위 칸들이 내려앉는다
         sk = SKILLS[skill]
         if t.alive:
@@ -593,16 +614,29 @@ class Battle:
         return out
 
     def end_round(self):
-        """턴을 끝낸다: 화상 피해를 주고 다음 턴 고르기로. 화상으로 입은 피해 [(유닛, 피해)] 를 돌려준다."""
-        burns = []
+        """턴을 끝낸다: 화상·독 피해, 풀 회복을 주고 다음 턴 고르기로.
+        end_burns / end_poisons: [(유닛, 피해)], end_grows: [(유닛, 채운 양)],
+        end_fallen / end_sunk: 그 피해로 쓰러진 핵 때문에 무너진 부위 / 내려앉은 탑 칸."""
+        burns, poisons, grows, fallen, sunk = [], [], [], [], []
         for f in self.allies + self.enemies:
             f.defending = False
-            if f.burn and f.alive:
-                dmg = sum(d for _, d in f.burn)
-                f.hp = max(0, f.hp - dmg)
-                burns.append((f, dmg))
-            f.burn = [[n - 1, d] for n, d in f.burn if n > 1 and f.alive]
-        self.end_burns = burns
+            for kind, out in (('burn', burns), ('poison', poisons)):
+                ticks = getattr(f, kind)
+                if ticks and f.alive:
+                    dmg = sum(d for _, d in ticks)
+                    f.hp = max(0, f.hp - dmg)
+                    out.append((f, dmg))
+                    if not f.alive:
+                        if f.stack is not None:
+                            sunk += self.sink(f)
+                        fallen += self.collapse(f)
+                setattr(f, kind, [[n - 1, d] for n, d in ticks if n > 1 and f.alive])
+            if f.alive and self.effect(f) == 'grass' and f.hp < f.max_hp:   # 풀: 턴 끝마다 자기 회복
+                before = f.hp
+                f.hp = min(f.max_hp, f.hp + max(1, round(f.max_hp * GROW_RATE)))
+                grows.append((f, f.hp - before))
+        self.end_burns, self.end_poisons, self.end_grows = burns, poisons, grows
+        self.end_fallen, self.end_sunk = fallen, sunk
         self.plans, self.planned, self.focus = {}, [], None
         self.taunters = {}
         self.round += 1

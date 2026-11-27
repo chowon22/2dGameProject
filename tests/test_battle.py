@@ -670,6 +670,59 @@ class ElementEffectTest(unittest.TestCase):
         self.assertTrue(s['killed'])
         self.assertEqual(s['fallen'], [p['chief_wings']])
 
+    def test_grass_grows_each_round(self):
+        b, hero, (foe,) = self.make('grass', [1])
+        hero.hp = 50
+        b.end_round()
+        self.assertEqual(hero.hp, 58)                                   # 최대 체력 100 의 8%
+        self.assertEqual(b.end_grows, [(hero, 8)])
+        hero.hp = 97
+        b.end_round()
+        self.assertEqual((hero.hp, b.end_grows), (100, [(hero, 3)]))    # 최대 체력까지만
+        b.end_round()
+        self.assertEqual(b.end_grows, [])                               # 다 찼으면 없음
+
+    def test_water_weakens_and_slows(self):
+        b, hero, (foe, other) = self.make('water', [1, 2])
+        foe.speed = other.speed = 9
+        foe.atk = other.atk = 20
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertEqual(set(r['statuses']), {'weak', 'slow'})
+        normal = b.damage(other, hero)
+        b.end_round()
+        self.assertLess(b.damage(foe, hero), normal)                    # 다음 턴 약화
+        self.assertEqual(b.damage(other, hero), normal)
+        acts = sorted([b.action(foe, 'attack', hero), b.action(other, 'attack', hero), b.action(hero, 'attack', foe)],
+                      key=b.order_key)
+        self.assertIs(acts[-1]['actor'], foe)                           # 느려져서 맨 뒤 (빠르기 9 인데도)
+        b.end_round()
+        self.assertNotIn('slow', foe.statuses(b.round))                 # 한 턴만
+
+    def test_poison_ticks_three_rounds(self):
+        b, hero, (foe,) = self.make('poison', [1])
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertIn('poison', r['statuses'])
+        b.execute(b.action(hero, 'attack', foe))                        # 겹쳐 걸린다
+        hp = foe.hp
+        b.end_round()
+        self.assertEqual(b.end_poisons, [(foe, 10)])                    # 공격력 20 x 0.25 = 5, 두 겹
+        self.assertEqual(foe.hp, hp - 10)
+        b.end_round()
+        b.end_round()
+        self.assertEqual(len(b.end_poisons), 1)                         # 3턴째까지
+        b.end_round()
+        self.assertEqual(b.end_poisons, [])
+        self.assertNotIn('poison', foe.statuses(b.round))
+
+    def test_poison_kill_breaks_core(self):
+        b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'poison', 'strength': 0}], [0])
+        core = p['chief_core']
+        core.poison = [[3, 5]]
+        core.hp = 5
+        b.end_round()
+        self.assertFalse(core.alive)
+        self.assertEqual({x for x in b.end_fallen}, {x for x in b.enemies if x is not core})   # 남은 부위도 무너진다
+
     def test_enemy_element_has_no_effect(self):
         b, hero, (foe,) = self.make(None, [1])
         foe.element, foe.atk = 'fire', 10
