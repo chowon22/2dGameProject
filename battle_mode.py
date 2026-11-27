@@ -810,6 +810,12 @@ def status_box(v):
     return x, y, h * 0.8, h
 
 
+def burn_tint(f):
+    """화상 입은 몸: 주황빛으로 물들었다 옅어졌다 (달아오른다)."""
+    k = 0.5 + 0.5 * math.sin(t * 6 + f.slot)
+    return 255, round(200 - 40 * k), round(170 - 60 * k)
+
+
 def draw_status(img, box, alpha, squeeze=0.0):
     """상태 이상 그림(도화지 = 유닛 한 명, 아래가 발)을 유닛 크기에 맞춰. 유닛이 흐려져도 알아보게 너무 옅어지지는 않는다."""
     x, y, w, h = box
@@ -842,16 +848,22 @@ def draw_fighter(v):
         pass
     elif 'rig' in v:
         if v['rig']:
+            tint = burn_tint(f) if 'burn' in st else None
             if anim and anim['actor'] is f and anim['kind'] in ('attack', 'shoot'):
-                v['rig'].draw(x, y, anim['kind'], anim['t'] / anim['dur'], a)
+                v['rig'].draw(x, y, anim['kind'], anim['t'] / anim['dur'], a, tint)
             else:
-                v['rig'].draw(x, y, 'idle', t * 2 + f.slot, a)
+                v['rig'].draw(x, y, 'idle', t * 2 + f.slot, a, tint)
     else:
         img, k = v['img'], v['k']
+        tint = burn_tint(f) if 'burn' in st else None
+        if tint:
+            SDL_SetTextureColorMod(img.texture, *tint)
         img.opacify(a)
         img.composite_draw(0.04 * math.sin(t * 2 + f.slot), 'h', x, y + img.h * k / 2 + 3 * math.sin(t * 2.4 + f.slot),
                            img.w * k, img.h * k)
         img.opacify(1)
+        if tint:
+            SDL_SetTextureColorMod(img.texture, 255, 255, 255)
     if box and f.alive and 'bind' in st:   # 앞 반쪽은 유닛 앞에 (조였다 풀었다)
         draw_status(image('status', 'bind_front.png'), box, a, squeeze=0.03 * math.sin(t * 4 + f.slot))
     if box and f.alive and 'burn' in st:   # 화상: 몸에서 불꽃이 일렁인다

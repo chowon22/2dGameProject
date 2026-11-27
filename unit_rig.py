@@ -11,6 +11,7 @@ import os
 
 import numpy as np
 from PIL import Image as PILImage
+from sdl2 import SDL_SetTextureColorMod
 
 import frames
 import save_data
@@ -131,7 +132,8 @@ class Rig:
         x, y, _ = self._place(p, foot_x, foot_y + bob, arm, sway, DRAW_BACK)
         return x, y, arm + sway
 
-    def draw(self, foot_x, foot_y, kind='walk', phase=0.0, alpha=1.0):
+    def draw(self, foot_x, foot_y, kind='walk', phase=0.0, alpha=1.0, tint=None):
+        """tint: (r, g, b) 를 곱해 물들인다 (화상: 주황빛). None 이면 그대로."""
         angles, lifts, bob = self.pose(kind, phase)
         pull, arrow_shown = self.arrow_pull(kind, phase)
         foot_y += bob
@@ -143,7 +145,7 @@ class Rig:
                 px, py = self.to_screen(limb['pivot'], foot_x, foot_y)
                 dx, dy = _rot(cx - px, cy - py, a)
                 cx, cy = px + dx, py + dy
-            _draw(limb['tex'], cx, cy, a, alpha)
+            _draw(limb['tex'], cx, cy, a, alpha, tint)
         arm = angles.get('arm_r', 0.0)
         sway = angles.get('weapon', 0.0)
         for p in self.weapons:
@@ -153,7 +155,7 @@ class Rig:
                     continue
                 shift = pull
             x, y, a = self._place(p, foot_x, foot_y, arm, sway, shift)
-            _draw(p['tex'], x, y, a, alpha)
+            _draw(p['tex'], x, y, a, alpha, tint)
 
 
 def _image(rgba, k):
@@ -163,10 +165,14 @@ def _image(rgba, k):
     return LiveImage(w, h, np.asarray(img))
 
 
-def _draw(img, x, y, rad, alpha):
+def _draw(img, x, y, rad, alpha, tint=None):
     if alpha < 1:
         img.opacify(alpha)
+    if tint:
+        SDL_SetTextureColorMod(img.texture, *tint)
     img.composite_draw(rad, '', round(x), round(y), img.w, img.h)
+    if tint:
+        SDL_SetTextureColorMod(img.texture, 255, 255, 255)
     if alpha < 1:
         img.opacify(1)
 
