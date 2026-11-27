@@ -5,7 +5,7 @@
 - 배경음: 22.05kHz 모노, 끊김 없이 반복된다 (끝에서 넘친 소리·잔향은 앞으로 감아 넣는다)
   title  타이틀·컷씬: 오르골 왈츠 (F 장조, 3/4)
   prepare 준비·에피소드·유닛·그리기: 마림바 산책 (G 장조)
-  battle 잡몹 전투: A 단조, 통통 튀는 리듬
+  battle 잡몹 전투: D 장조, 밝고 씩씩한 모험 (피리 멜로디 + 통통 베이스 + 뒷박 마림바)
   boss   보스 전투: D 단조, 더 빠르고 묵직하게
 
 실행:  python tools/gen_sound.py
@@ -170,6 +170,17 @@ def pad(freqs, dur, sr, vel=1.0):
                 x += a * np.sin(2 * np.pi * (f * k + det) * t + 0.3 * np.sin(2 * np.pi * 4.5 * t))
     e = np.minimum(1, t / 0.35) * np.minimum(1, (dur - t) / 0.4)
     return x * np.clip(e, 0, 1) * vel / len(freqs)
+
+
+def flute(f, dur, sr, vel=1.0):
+    """부드러운 피리: 사인 + 옅은 배음, 천천히 들어오고 조금 뒤 떨림."""
+    t = t_(dur, sr)
+    vib = 1 + 0.006 * np.sin(2 * np.pi * 5.2 * t) * np.clip((t - 0.15) / 0.2, 0, 1)
+    ph = 2 * np.pi * np.cumsum(f * vib) / sr
+    x = np.sin(ph) + 0.18 * np.sin(2 * ph) + 0.06 * np.sin(3 * ph)
+    x += filt(rng.standard_normal(len(t)), sr, 1500, 6000) * 0.03          # 숨소리
+    e = np.minimum(1, t / 0.04) * np.minimum(1, np.maximum(0, (dur - t)) / 0.08)
+    return x * e * vel
 
 
 def kick(sr, vel=1.0):
@@ -399,33 +410,43 @@ def song_prepare():
 
 
 def song_battle():
-    s = Song(132, 4, 16)
-    chords = ['Am', 'F', 'G', 'E', 'Am', 'F', 'Dm', 'E', 'F', 'G', 'Am', 'Am', 'Dm', 'E', 'Am', 'E']
-    mel = [('A4', 1), ('C5', .5), ('E5', .5), ('A5', 1), ('G5', 1), ('F5', 1.5), ('E5', .5), ('C5', 2),
-           ('D5', 1), ('B4', .5), ('D5', .5), ('G5', 1), ('F5', 1), ('E5', 3), ('G#4', 1),
-           ('A4', 1), ('C5', .5), ('E5', .5), ('A5', 1), ('B5', 1), ('C6', 1.5), ('B5', .5), ('A5', 1), ('F5', 1),
-           ('D5', 1), ('F5', 1), ('A5', 1), ('G5', .5), ('F5', .5), ('E5', 2), ('B4', 1), ('G#4', 1),
-           ('A4', .5), ('C5', .5), ('F5', 1), ('E5', 1), ('C5', 1), ('B4', .5), ('D5', .5), ('G5', 1), ('F5', 1), ('D5', 1),
-           ('E5', 1), ('A5', 1), ('C6', 1), ('B5', 1), ('A5', 3), (None, 1),
-           ('F5', 1), ('A5', 1), ('D5', 1), ('F5', 1), ('E5', 1), ('G#5', 1), ('B5', 1), ('E5', 1),
-           ('A5', 2), ('E5', 1), ('C5', 1), ('B4', 2), ('G#4', 2)]
-    s.melody(mel, bell, 0.42, gate=1.3)
+    """잡몹 전투 (모험): D 장조, 밝고 씩씩하게 (보스곡 D 단조와 짝). 피리 멜로디 + 통통 베이스 + 뒷박 마림바."""
+    s = Song(140, 4, 16)
+    chords = ['D', 'A', 'Bm', 'G', 'D', 'A', 'G', 'A', 'Bm', 'G', 'D', 'A', 'G', 'A', 'D', 'A']
+    mel = [('A4', .5), ('D5', .5), ('F#5', 1), ('E5', .5), ('D5', .5), ('E5', 1),
+           ('C#5', 1), ('E5', 1), ('A5', 1.5), ('G5', .5),
+           ('F#5', 1), ('D5', .5), ('B4', .5), ('D5', 1), ('F#5', 1),
+           ('G5', 1.5), ('F#5', .5), ('E5', 1), ('D5', 1),
+           ('A4', .5), ('D5', .5), ('F#5', 1), ('A5', 1), ('F#5', 1),
+           ('E5', 1), ('C#5', .5), ('E5', .5), ('A5', 1), ('G5', 1),
+           ('F#5', 1), ('G5', .5), ('F#5', .5), ('E5', 1), ('B4', 1),
+           ('C#5', 2), ('E5', 1), ('A4', 1),
+           ('B4', 1), ('D5', 1), ('F#5', 1), ('B5', 1),
+           ('B5', .5), ('A5', .5), ('G5', 1), ('D5', 1), ('B4', 1),
+           ('A4', .5), ('D5', .5), ('F#5', 1), ('A5', 1.5), ('F#5', .5),
+           ('E5', 1), ('A5', 1), ('C#6', 1), ('A5', 1),
+           ('B5', 1.5), ('A5', .5), ('G5', 1), ('E5', 1),
+           ('F#5', 1), ('E5', 1), ('C#5', 1), ('A4', 1),
+           ('D5', 1), ('F#5', 1), ('A5', 1), ('D6', 1),
+           ('C#6', 1.5), ('A5', .5), ('E5', 1), ('C#5', 1)]
+    s.melody(mel, flute, 0.5, gate=1.0)
+    s.melody(mel, music_box, 0.12, gate=1.0)                                  # 오르골이 살짝 겹쳐 반짝
     for i, c in enumerate(chords):
         tones = chord_notes(c)
         b = i * 4
-        pat = (tones[0], tones[2], tones[0] + 12, tones[2], tones[1] + 12, tones[2], tones[0] + 12, tones[2])
-        for k, tone in enumerate(pat):                                           # 통통 튀는 마림바
-            s.add(b + k * 0.5, marimba(nf(tone, 4), 0.3, s.sr), 0.22)
-        for k in range(8):
-            s.add(b + k * 0.5, pizz(nf(tones[0], 2), 0.25, s.sr), 0.42 if k % 2 == 0 else 0.25)
-        for k in (0, 2, 2.5):
-            s.add(b + k, kick(s.sr), 0.6)
+        for k, tone in enumerate((tones[0], tones[2] - 12, tones[0] + 12, tones[2] - 12)):
+            s.add(b + k, pizz(nf(tone, 2), 0.45, s.sr), 0.5)
+        for k in (0.5, 1.5, 2.5, 3.5):                                          # 뒷박에 짧은 마림바 화음
+            for tone in tones:
+                s.add(b + k, marimba(nf(tone, 4), 0.25, s.sr), 0.1)
+        for k in (0, 2):
+            s.add(b + k, kick(s.sr), 0.55)
         for k in (1, 3):
-            s.add(b + k, brush(s.sr), 0.9)
-        for k in range(16):
-            s.add(b + k * 0.25, shaker(s.sr), 0.35 if k % 2 else 0.2)
-        s.add(b, pad([nf(x, 3) for x in tones], 4 * s.beat + 0.2, s.sr), 0.13)
-    return s.render(0.22, 1.2)
+            s.add(b + k, brush(s.sr), 0.7)
+        for k in range(8):
+            s.add(b + k * 0.5, shaker(s.sr), 0.15)
+        s.add(b, pad([nf(x, 3) for x in tones], 4 * s.beat + 0.2, s.sr), 0.12)
+    return s.render(0.22, 1.3)
 
 
 def song_boss():
