@@ -6,7 +6,7 @@
   (순서 없이, 이미 고른 유닛도 다시 눌러 바꾼다). 안 누르면 아직 안 고른 첫 아군
   · 이동 → 밝혀진 붙은 빈칸을 누른다 / 수비 → 바로 / 공격(평타) → 칠 적 (근거리는 가까운 앞줄만: 자기 줄과 옆 줄)
   · 스킬 → 스킬 이름 줄에서 고르기 → (적에게 쓰는 스킬이면) 칠 적. 자기에게 쓰는 스킬(도발)은 바로
-  · 지원(서포터) → 도울 아군 / 넘기기. 행동 버튼 없이 적을 바로 눌러도 공격
+  · 스킬 → 지원(서포터) → 도울 아군 / 넘기기. 행동 버튼 없이 적을 바로 눌러도 공격
   · 되돌리기: 앞 아군의 고르기를 다시. 오른쪽 클릭·Esc: 고르던 것 취소
 - 설정 버튼(왼쪽 아래) / 고르는 중이 아닐 때 Esc: 설정 창 (도망은 도망가기 버튼으로만)
   고른 행동은 아군 이름 옆에 (안 골랐으면 '행동 전')
@@ -60,7 +60,7 @@ ARROW_ARC = 36                             # 화살이 날아가며 솟는 높�
 MOVE_TIME = 0.42                           # 한 칸 옮겨 가는 시간
 MOVE_HOP = 16                              # 옮겨 갈 때 깡충 뛰는 높이
 DEFEND_TIME = 0.4                          # 수비 자세 잡는 시간
-ACTIONS = ('move', 'defend', 'attack', 'skill', 'support')   # 위쪽 행동 줄 (넘기기·되돌리기는 아래)
+ACTIONS = ('move', 'defend', 'attack', 'skill')   # 위쪽 행동 줄 (넘기기·되돌리기는 아래, 서포터 지원은 스킬 줄 안에)
 ACTION_Y, ACTION_GAP = 600, 164            # 행동 줄 y, 버튼 사이
 SKILL_Y, SKILL_GAP = 528, 184              # 스킬 고르기 줄
 GUARD = (110, 120, 200)                    # 수비 글씨 색
@@ -317,6 +317,8 @@ def visible_buttons():
     f = battle_state.planner() if planning() else None
     if f:
         kinds = battle_state.kinds(f)
+        if 'support' in kinds:   # 서포터의 지원은 스킬 줄 안에 (스킬 버튼으로)
+            kinds = [k for k in kinds if k != 'support'] + ['skill']
         shown = [k for k in ACTIONS if k in kinds]
         x0 = W / 2 - (len(shown) - 1) * ACTION_GAP / 2
         for i, k in enumerate(shown):
@@ -347,6 +349,8 @@ def choose(kind):
     elif kind == 'skill':   # 쓸 수 있는 스킬 이름 줄
         mode = 'skill'
         usable = [s for s in f.skills if battle_state.usable(f, s)]
+        if 'support' in battle_state.kinds(f):   # 서포터: 지원도 스킬 줄에
+            usable = ['support'] + usable
         x0 = W / 2 - (len(usable) - 1) * SKILL_GAP / 2
         skill_buttons = []
         for i, s in enumerate(usable):
@@ -358,9 +362,16 @@ def choose(kind):
         mode = kind
 
 
+def skill_name(s):
+    return PLAN_WORDS['support'] if s == 'support' else battle.SKILLS[s]['name']
+
+
 def pick_skill(s):
     global mode, skill
     f = battle_state.planner() if planning() else None
+    if s == 'support':   # 지원: 도울 아군을 고른다
+        mode = 'support'
+        return
     if f and s != 'basic' and battle_state.self_skill(s):   # 자기에게 쓰는 스킬 (도발): 대상 없이 바로
         commit(f, 'skill', None, s)
         return
@@ -1200,7 +1211,7 @@ def draw_scene():
     for b in visible_buttons():
         b.draw()
         if getattr(b, 'skill', None):
-            text.draw(battle.SKILLS[b.skill]['name'], b.x, b.y, 26, INK, 'c')
+            text.draw(skill_name(b.skill), b.x, b.y, 26, INK, 'c')
     draw_result()
     if t < FADE_IN:
         f = image('common', 'fade.png')
