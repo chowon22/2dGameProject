@@ -42,7 +42,14 @@
 - 부위는 자리를 스스로 옮기지 않는다 (뒷줄 근거리 적이 앞으로 나오는 ADVANCE 를 하지 않는다)
 - 보스 패턴: 부위마다 pattern 의 스킬을 차례로 쓴다. charge 스킬은 한 턴 힘을 모으고(예고) 다음 턴에 쓴다.
   감싸인 핵은 잠자코 있다가 팔이 다 없어져 드러나면 깨어나 제 패턴대로 움직인다
-- 상태 이상: 묶임(다음 턴 행동 못 함), 화상(정한 턴 동안 턴이 끝날 때마다 피해, 겹쳐 걸린다), 약화(다음 턴 주는 피해 x WEAK_MUL)
+- 상태 이상: 묶임(다음 턴 행동 못 함), 화상(정한 턴 동안 턴이 끝날 때마다 피해, 겹쳐 걸린다), 약화(다음 턴 주는 피해 x WEAK_MUL),
+  얼림(풀릴 때까지: 제 차례마다 THAW_CHANCE 로 깨고 움직이고, 못 깨면 그 행동을 못 한다)
+
+원소 효과 (아군이 칠 때만, PRD 5장):
+- 불: 원래 피해를 주고 바로 이어서 화상 피해(공격력 x BURN_RATE)가 한 번 더
+- 번개: 징징 두 번. 대상을 치고, 대상 옆 칸(neighbors)의 적 하나를 골라 CHAIN_POWER 로 한 번 더.
+  옆에 아무도 없으면 두 번째 징도 대상에게
+- 얼음: 맞히면 FREEZE_CHANCE 로 얼린다
 """
 import math
 import random
@@ -64,7 +71,10 @@ DRAIN_RATE = 0.5      # 실제로 깎은 체력의 이만큼을 자기 체력으
 SHARE_COST = 0.5      # 생명 나눔: 지금 체력의 이만큼을 깎고
 SHARE_GIVE = 0.5      # 깎은 양의 이만큼을 다른 아군 모두에게 채운다 (체력 100 → 50 깎고 모두 25)
 SHARE_COOLDOWN = 3    # 쓴 턴부터 이만큼 턴이 지나야 다시 (3턴에 한 번)
-BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 이만큼) 피해
+BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 이만큼) 피해. 불 원소 공격의 바로 잇는 화상 피해도
+CHAIN_POWER = 0.3     # 번개: 두 번째 징의 피해 배율 (첫 번째는 원래대로)
+FREEZE_CHANCE = 0.4   # 얼음: 맞히면 얼릴 확률
+THAW_CHANCE = 0.5     # 얼림: 제 차례에 얼음을 깨고 움직일 확률
 
 # 'basic' 은 공격(평타), 나머지는 스킬 행동에서 고른다. reach None = 쓰는 유닛의 사거리 ('near' 앞줄만 / 'far' 모든 칸)
 # self True = 자기에게 쓰는 스킬 (대상 없음, 수비 단계)
@@ -87,7 +97,7 @@ SKILLS = {
     'stomp': {'name': '쿵쿵 밟기', 'power': 0.9, 'reach': None, 'area': 'front', 'charge': True},
     'burst': {'name': '세 색 폭발', 'power': 1.4, 'reach': 'far', 'area': 'all', 'charge': True},
 }
-STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화'}
+STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화', 'freeze': '얼림'}
 ROLE_SKILLS = {'tank': ['taunt'], 'melee': ['drain'], 'support': ['share']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
 
@@ -136,6 +146,7 @@ class Fighter:
         self.guards = []                               # 핵: 감싸는 부위들 (Battle 이 채운다)
         self.stack = st.get('stack')                   # 탑: 아래부터 몇 번째 칸 (0 = 맨 아래)
         self.bound = 0                                 # 이 턴까지 묶여서 아무 행동도 못 한다
+        self.frozen = False                            # 얼림: 깰 때까지 (제 차례마다 THAW_CHANCE)
         self.ready = {}                                # cooldown 스킬 → 다시 쓸 수 있는 턴
         self.dist = st.get('dist')                     # 부위 보스: 처음 거리 (0 이면 근거리로 닿는다)
         if self.dist is None and self.boss:
@@ -162,6 +173,8 @@ class Fighter:
             out.append('burn')
         if self.weak >= rnd:
             out.append('weak')
+        if self.frozen:
+            out.append('freeze')
         return out
 
 
@@ -442,6 +455,11 @@ class Battle:
         f = a['actor']
         if not f.alive:
             return None, None
+        if f.frozen:   # 얼었다: 제 차례에 깨면 움직이고, 못 깨면 이 행동을 못 한다
+            if self.rng.random() >= THAW_CHANCE:
+                return None, STATUS_NAMES['freeze']
+            f.frozen = False
+            a = dict(a, thawed=True)
         kind = a['kind']
         if kind == 'move':
             if self.at(f.side, a['target']) is not None:
@@ -492,14 +510,28 @@ class Battle:
         if t is None:   # 노린 칸이 비었다 (이동해서 피함)
             f.boost = False
             return {'kind': 'attack', 'miss': True, 'cell': a['cell']}
+        slot = t.slot
         r = self.hit(f, t, a['skill'])
+        if self.effect(f) == 'lightning':   # 징징: 옆 칸 적 하나에 한 번 더 (없으면 대상에게)
+            r['chain'] = self.chain(f, t, slot, a['skill'])
         f.boost = False
         return dict(r, kind='attack')
 
-    def hit(self, f, t, skill):
-        """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'statuses', 'fallen', 'sunk'}.
-        statuses: 새로 건 상태 이상 ('bind' / 'burn' / 'weak')."""
-        dmg = self.damage(f, t, skill)
+    def effect(self, f):
+        """f 가 칠 때 붙는 원소 효과 (아군만): 'fire' / 'lightning' / 'ice' / None."""
+        return f.element if f.side == 'ally' else None
+
+    def chain(self, f, t, slot, skill):
+        """번개 두 번째 징: t 가 서 있던 칸(slot) 옆의 적 하나, 없으면 t 에게 CHAIN_POWER 로. 칠 상대가 없으면 None."""
+        near = [x for x in self.alive(t.side) if x is not t and x.slot in neighbors(slot) and not x.locked]
+        x = self.rng.choice(near) if near else (t if t.alive else None)
+        return self.hit(f, x, skill, CHAIN_POWER) if x else None
+
+    def hit(self, f, t, skill, power=None):
+        """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'statuses', 'fallen', 'sunk', 'scorch'}.
+        statuses: 새로 건 상태 이상 ('bind' / 'burn' / 'weak' / 'freeze'). scorch: 불 원소가 바로 이어 준 화상 피해.
+        power: 스킬 배율 대신 (번개 두 번째 징)."""
+        dmg = self.damage(f, t, skill, power)
         before = t.hp
         t.hp = max(0, t.hp - dmg)
         r = {'target': t, 'dmg': dmg, 'mul': _element_mul(f, t), 'killed': not t.alive, 'bound': False, 'fallen': [],
@@ -509,6 +541,13 @@ class Battle:
             old = f.hp
             f.hp = min(f.max_hp, f.hp + gain)
             r['drained'] = f.hp - old
+        if t.alive and self.effect(f) == 'fire':   # 불: 바로 이어서 화상 피해
+            r['scorch'] = min(t.hp, max(1, round(f.atk * BURN_RATE)))
+            t.hp -= r['scorch']
+            r['killed'] = not t.alive
+        if t.alive and self.effect(f) == 'ice' and not t.frozen and self.rng.random() < FREEZE_CHANCE:
+            t.frozen = True
+            r['statuses'].append('freeze')
         if t.stack is not None and not t.alive:   # 탑 칸이 쓰러지면 위 칸들이 내려앉는다
             r['sunk'] = self.sink(t)
         sk = SKILLS[skill]
@@ -548,8 +587,8 @@ class Battle:
         self.hold_bound()
 
     # ------------------------------------------------------------ 계산
-    def damage(self, attacker, target, skill='basic'):
-        mul = _element_mul(attacker, target) * SKILLS[skill]['power']
+    def damage(self, attacker, target, skill='basic', power=None):
+        mul = _element_mul(attacker, target) * (SKILLS[skill]['power'] if power is None else power)
         if attacker.boost:
             mul *= POWER_UP
         if attacker.weak == self.round:   # 맞은 다음 턴에만

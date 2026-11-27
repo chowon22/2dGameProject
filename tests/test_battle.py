@@ -618,5 +618,79 @@ class TowerTest(unittest.TestCase):
         self.assertTrue(all(a['kind'] != 'move' for a in b.plans.values()))
 
 
+class ElementEffectTest(unittest.TestCase):
+    """원소 효과: 아군이 칠 때만. 불 바로 화상, 번개 징징, 얼음 얼림."""
+    def make(self, element, enemy_slots, hp=100, seed=1):
+        hero = battle.Fighter('ally', 0, {'hp': 100, 'atk': 20, 'role': 'ranged', 'element': element, 'strength': 0})
+        foes = [battle.Fighter('enemy', s, {'hp': hp, 'atk': 1}) for s in enemy_slots]
+        return battle.Battle([hero], foes, random.Random(seed)), hero, foes
+
+    def test_fire_scorches_right_after(self):
+        b, hero, (foe,) = self.make('fire', [1])
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertEqual(r['dmg'], 20)
+        self.assertEqual(r['scorch'], round(20 * battle.BURN_RATE))
+        self.assertEqual(foe.hp, 100 - 20 - r['scorch'])                # 원래 피해 + 바로 화상
+        self.assertNotIn('burn', foe.statuses(b.round))                 # 턴 끝 화상은 아니다
+
+    def test_fire_scorch_can_finish(self):
+        b, hero, (foe,) = self.make('fire', [1], hp=22)
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertTrue(r['killed'])
+        self.assertEqual((foe.hp, r['scorch']), (0, 2))                 # 남은 체력만큼만
+
+    def test_enemy_element_has_no_effect(self):
+        b, hero, (foe,) = self.make(None, [1])
+        foe.element, foe.atk = 'fire', 10
+        r = b.hit(foe, hero, 'basic')
+        self.assertNotIn('scorch', r)                                   # 적은 원소 효과 없음
+
+    def test_lightning_chains_to_neighbor(self):
+        b, hero, (foe, side, far) = self.make('lightning', [0, 1, 5])  # 0 옆은 1·3·4, 5 는 멀다
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertEqual(r['dmg'], 20)
+        self.assertIs(r['chain']['target'], side)
+        self.assertEqual(r['chain']['dmg'], round(20 * battle.CHAIN_POWER))
+        self.assertEqual(far.hp, 100)
+
+    def test_lightning_alone_hits_twice(self):
+        b, hero, (foe,) = self.make('lightning', [1])
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertIs(r['chain']['target'], foe)                        # 옆에 아무도 없으면 대상에게 두 번
+        self.assertEqual(foe.hp, 100 - 20 - 6)
+
+    def test_lightning_chain_after_kill(self):
+        b, hero, (foe, side) = self.make('lightning', [1, 0], hp=10)
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertTrue(r['killed'])
+        self.assertIs(r['chain']['target'], side)                       # 쓰러져도 옆으로는 튄다
+        b2, hero2, (lone,) = self.make('lightning', [1], hp=10)
+        self.assertIsNone(b2.execute(b2.action(hero2, 'attack', lone))['chain'])
+
+    def test_ice_freezes_sometimes(self):
+        frozen = 0
+        for seed in range(400):
+            b, hero, (foe,) = self.make('ice', [1], seed=seed)
+            r = b.execute(b.action(hero, 'attack', foe))
+            frozen += foe.frozen
+            self.assertEqual(foe.frozen, 'freeze' in r['statuses'])
+        self.assertTrue(0.3 < frozen / 400 < 0.5)                       # 40%
+
+    def test_frozen_thaws_on_own_turn(self):
+        acted = 0
+        for seed in range(400):
+            b, hero, (foe,) = self.make(None, [1], seed=seed)
+            foe.frozen = True
+            a, why = b.prepare(b.action(foe, 'attack', hero))
+            if a:
+                acted += 1
+                self.assertTrue(a['thawed'])
+                self.assertFalse(foe.frozen)                            # 깨면 풀린다
+            else:
+                self.assertEqual(why, '얼림')
+                self.assertTrue(foe.frozen)                             # 못 깨면 그대로
+        self.assertTrue(0.4 < acted / 400 < 0.6)                        # 50%
+
+
 if __name__ == '__main__':
     unittest.main()
