@@ -986,17 +986,19 @@ def draw_boss():
     bottom = bottom_piece(parts)
     if bottom:   # 탑 날개: 늘 지금 맨 아래 칸이 달고 있다 (그 칸 뒤에)
         draw_part(bottom, opacity(bottom), bottom['wings'])
-    whole = 0.0   # 행동 고르는 중 보스를 가리키면 보스 전체가 은은하게 빛난다 (누르면 공격 선택)
     if actor and mode is None and hover_boss and 'attack' in battle_state.kinds(actor):
-        whole = 0.3 + 0.15 * math.sin(t * 5)
+        # 행동 고르는 중 보스를 가리키면 보스 전체 바깥 윤곽이 노랗게 (누르면 공격 선택).
+        # 빛을 모든 부위 그림보다 먼저 깔아서, 부위끼리 맞닿은 안쪽은 부위 그림에 가려지고 바깥 둘레만 남는다
+        whole = 0.65 + 0.35 * math.sin(t * 7)
+        for v in parts:
+            if v['f'].alive:
+                draw_part(v, whole, v['glow'])
     for v in parts:
         a = opacity(v)
         if a > 0:
             draw_part(v, a)
         if v is picked:   # 가리키는 부위: 노란 빛 테두리가 두근두근 (앞 부위에 가려지는 곳은 가려진다)
             draw_part(v, glow, v['glow'])
-        elif whole and v['f'].alive and not v['f'].locked:
-            draw_part(v, whole, v['glow'])
 
 
 def draw_splash():
