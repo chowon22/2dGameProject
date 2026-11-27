@@ -462,6 +462,7 @@ def draw_field():
     party = data()['party']
     source = press[0][1] if dragging and press[0][0] == 'slot' else None
     target = slot_at(*title_mode.mouse) if dragging else None
+    names = []   # (이름, x, y): 그림에 가리지 않도록 유닛을 다 그린 뒤 머리 위에
     # 먼 줄부터 그려야 가까운 줄이 앞에 온다
     for slot in sorted(range(save_data.PARTY_MAX), key=lambda s: s % 3):
         x, y = spot_pos(slot)
@@ -470,6 +471,9 @@ def draw_field():
         if unit:
             img = unit_cards.thumb(unit, scale=FIGURE_SCALE)
             frac = save_data.hp_list(data())[slot]
+            if slot != source:
+                name = save_data.slot_name(data(), slot) or unit_cards.label(unit)
+                names.append((name, x, y - 6 + (img.h if img else 40) + 12))
             if img:
                 a = 0.3 if slot == source else stats.hurt_alpha(frac)   # 다친 유닛은 반투명 (끌고 있으면 흐리게)
                 img.opacify(a)
@@ -481,6 +485,8 @@ def draw_field():
                           (200, 80, 90) if frac <= 0 else INK, 'c')
             else:
                 unit_cards.draw_mark(unit, x, y - 20, 28)
+    for name, x, y in names:
+        text.draw(name, x, y, 16, INK, 'c')
 
 
 def draw_dragged():
