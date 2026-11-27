@@ -765,8 +765,12 @@ def draw_fighter(v):
     if 'part' not in v:   # 부위 그림은 draw_boss 가 먼저 다 그린다 (여기서는 체력바·글씨만)
         bg['shadow'].draw(x, y - 2, 90, 16)
     actor = battle_state.planner() if planning() else None
-    if 'part' in v:   # 보스 부위는 발밑 원 대신 가리키면 빛 테두리 (draw_boss)
-        pass
+    if 'part' in v:   # 보스 부위: 체력바 자리에 원 (가리킨 부위·보스 전체를 가리키면 노란 원, 칠 수 있는 부위는 옅은 원)
+        if valid_pick(actor, v):
+            if hover is v or (mode is None and hover_boss):
+                image('draw', 'spot_on.png').draw(x, y)
+            elif mode == 'attack':
+                image('draw', 'spot.png').draw(x, y)
     elif f is actor or (hover is v and valid_pick(actor, v)):
         image('draw', 'spot_on.png').draw(x, y)
     elif actor and mode == 'attack' and valid_pick(actor, v):   # 칠 수 있는 적
