@@ -5,7 +5,8 @@
   (처음엔 가장 최근 것들). 누르면 그 그림·틀·체형이 종이에 올라와 이어 그리거나 고칠 수 있다.
   카드에 마우스를 올리면 드는 잉크가 뜨고, × 를 두 번 누르면 그 프리셋을 지운다
 - 틀: 탱커(방패 기사) / 근접 딜러(검사) / 원거리 딜러(궁수) / 서포터(마법사)
-- 잉크: 검정·빨강·초록·파랑 잉크병 + 지우개 (병 옆 숫자는 가진 잉크, 그려도 줄지 않는다) · 체형: 작은 / 보통 / 큰
+- 체형: 작은 / 보통 / 큰
+- 잉크 (왼쪽 세로 줄): 잉크병 + 지우개 (병 옆 숫자는 가진 잉크, 그려도 줄지 않는다). 색이 늘어도 아래로 이어진다
 - 종이 여러 장: 왼쪽 사람 종이, 그 옆에 무기마다 한 장 (원딜은 활·화살 두 장). 체형에 따라 종이·밑그림 크기가 바뀐다.
   틀·체형을 바꿔도 그리던 그림은 발 자리를 맞춰 옮겨 온다.
   사람 종이는 틀 모양으로만 칠해진다 (틀 둘레 조금까지, 밖은 흐리게 덮어 둔다 — 팔다리가 따로 움직여도 어색하지 않게).
@@ -55,8 +56,8 @@ ROW_X = 220                     # 줄 내용이 시작하는 x
 PRESET_GAP, MAX_PRESETS = 124, 8
 ARROW_L, ARROW_R = 216, 1222    # 프리셋 줄 양 끝 넘기기 ◀ ▶ x
 FRAME_GAP = 216
-INK_GAP = 120
-BODY_X, BODY_GAP = 880, 100     # 체형 칸
+INK_X, INK_LABEL_Y, INK_TOP, INK_STEP = 70, 420, 376, 46   # 잉크 세로 줄: 병 x, '잉크' 글씨 y, 첫 병 y, 병 간격
+BODY_X, BODY_GAP = ROW_X + 60, 100     # 체형 칸 (INK_Y 줄)
 # 종이들: 종이 칸(AREA) 가운데에 SHEET_GAP 간격으로 나란히, 아랫변을 맞춰서 (pico 좌표).
 # 체형마다 종이 크기가 달라도 늘 칸 가운데에 온다
 AREA_L, AREA_R, AREA_B, AREA_T = ROW_X - 10, 836, 26, 428
@@ -133,8 +134,8 @@ def frame_x(i):
     return ROW_X + 102 + FRAME_GAP * i
 
 
-def ink_x(i):
-    return ROW_X + 30 + INK_GAP * i
+def ink_pos(i):
+    return INK_X, INK_TOP - INK_STEP * i
 
 
 def body_x(i):
@@ -390,7 +391,7 @@ def click(mx, my):
             pick_frame(fid)
             return
     for i, name in enumerate(TOOLS):
-        if hit(ink_x(i), INK_Y, 70, 60, mx, my):
+        if hit(INK_X + 30, ink_pos(i)[1], 120, INK_STEP, mx, my):   # 병 + 숫자
             pick_tool(name)
             sound.sfx('drop')
             return
@@ -492,19 +493,19 @@ def draw_frames():
 
 
 def draw_inks():
-    text.draw('잉크', 46, INK_Y, 30, INK)
+    text.draw('잉크', 46, INK_LABEL_Y, 30, INK)
     have = owned()
     for i, name in enumerate(TOOLS):
-        x = ink_x(i)
+        x, y = ink_pos(i)
         if name == tool:
-            ink_wave.draw(x + 2, INK_Y - 32)   # 고른 병 바로 아래 펜 밑줄
-        bob = 3 if name == tool else 0
+            x += 4   # 고른 병은 살짝 오른쪽으로, 숫자 밑에 펜 밑줄
+            ink_wave.draw(x + 44, y - 18, 72, 10)
         if name == painter.ERASER:
-            eraser_img.draw(x, INK_Y + bob, 48, 48)
+            eraser_img.draw(x, y, 40, 40)
             continue
-        ink_icons[name].draw(x, INK_Y + bob, 42, 48)
-        text.draw(str(have.get(name, 0)), x + 26, INK_Y - 2, 28, INK)
-    text.draw('체형', BODY_X - 96, INK_Y, 26, INK)
+        ink_icons[name].draw(x, y, 34, 40)
+        text.draw(str(have.get(name, 0)), x + 24, y - 2, 26, INK)
+    text.draw('체형', 46, INK_Y, 30, INK)
     for i, b in enumerate(frames.BODIES):
         body_imgs[(b, b == body)].draw(body_x(i), INK_Y)
 
