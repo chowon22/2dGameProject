@@ -154,6 +154,30 @@ class BattleTest(unittest.TestCase):
         b.plan(a1, 'wait')
         self.assertTrue(b.ready())
 
+    def test_share(self):
+        b = self.make([{'hp': 100, 'atk': 1, 'role': 'support'}, {'hp': 100, 'atk': 1, 'role': 'tank'},
+                       {'hp': 100, 'atk': 1, 'role': 'melee'}], [{'hp': 10, 'atk': 1}])
+        sup, tank, melee = b.allies
+        tank.hp, melee.hp = 40, 90
+        self.assertIn('skill', b.kinds(sup))
+        self.assertTrue(b.plan(sup, 'skill', None, 'share'))
+        b.plan(tank, 'wait')
+        b.plan(melee, 'wait')
+        r = next(b.execute(a) for a in b.queue() if a['actor'] is sup)
+        self.assertEqual(r['cost'], 50)                                # 체력 100 의 절반을 깎고
+        self.assertEqual(sup.hp, 50)
+        self.assertEqual((tank.hp, melee.hp), (65, 100))               # 깎은 양의 절반(25)씩, 최대 체력까지
+        self.assertEqual(dict(r['healed']), {tank: 25, melee: 10})
+        for rnd in (1, 2):                                             # 3턴에 한 번
+            b.end_round()
+            self.assertFalse(b.usable(sup, 'share'), rnd)
+            self.assertEqual(b.cooldown(sup, 'share'), 3 - rnd)
+            self.assertFalse(b.plan(sup, 'skill', None, 'share'))
+        b.end_round()
+        self.assertTrue(b.usable(sup, 'share'))
+        sup.hp = 1
+        self.assertFalse(b.usable(sup, 'share'))                       # 깎을 체력이 없으면 못 쓴다
+
     def test_plan_any_order(self):
         b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}, {'hp': 10, 'atk': 1, 'role': 'tank'},
                        {'hp': 10, 'atk': 1, 'role': 'ranged'}], [{'hp': 10, 'atk': 1}])

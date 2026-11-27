@@ -68,6 +68,7 @@ TAUNT_TIME = 0.55                          # 도발: 방패를 들고 콩콩 뛰
 TAUNT_COLOR = (214, 100, 70)
 PLAN_WORDS = {'move': '이동', 'defend': '수비', 'attack': '공격', 'skill': '스킬', 'support': '지원', 'wait': '넘기기',
               'charge': '힘 모으기'}
+SHARE_TIME = 0.7                           # 생명 나눔 연출 시간
 CHARGE_TIME = 0.8                          # 힘 모으기 연출 시간
 WARN = (226, 120, 40)                      # 힘 모으기 예고 글씨 색
 STATUS_COLORS = {'bind': (80, 150, 80), 'burn': (214, 96, 60), 'weak': (110, 120, 200)}
@@ -527,7 +528,7 @@ def start(a):
     global anim
     f, kind = a['actor'], a['kind']
     if kind == 'skill' and battle_state.self_skill(a['skill']):
-        kind = a['skill']                   # 'taunt'
+        kind = a['skill']                   # 'taunt' / 'share'
     elif kind in ('attack', 'skill'):   # 적에게 쓰는 스킬도 공격과 같은 연출
         if f.side == 'enemy':
             kind = 'enemy'
@@ -536,7 +537,7 @@ def start(a):
         else:
             kind = 'attack'
     dur, hit = {'shoot': (SHOOT_TIME, SHOOT_TIME * SHOOT_HIT), 'move': (MOVE_TIME, 0.0),
-                'defend': (DEFEND_TIME, 0.0), 'taunt': (TAUNT_TIME, 0.0),
+                'defend': (DEFEND_TIME, 0.0), 'taunt': (TAUNT_TIME, 0.0), 'share': (SHARE_TIME, SHARE_TIME * 0.5),
                 'charge': (CHARGE_TIME, CHARGE_TIME * 0.5)}.get(kind, (ACT_TIME, HIT_AT))
     anim = {'kind': kind, 'act': a, 'actor': f, 'target': a['target'], 't': 0.0, 'done': False,
             'dur': dur, 'hit': hit}
@@ -569,6 +570,14 @@ def apply_hit():
         return
     if r['kind'] == 'taunt':
         popups.append(['도발', av['x'], av['y'] + 120, 1.1, TAUNT_COLOR])
+        return
+    if r['kind'] == 'share':   # 생명 나눔: 내 체력을 깎아 다른 아군 모두를 치료
+        av['shake'] = HIT_FLASH
+        popups.append([f'-{r["cost"]}  생명 나눔', av['x'], av['y'] + 120, 1.4, (214, 82, 72)])
+        for x, amt in r['healed']:
+            xv = view_of(x)
+            popups.append([f'+{amt}', xv['x'], xv['y'] + 120, 1.4, (70, 150, 100)])
+        sound.sfx('support')
         return
     if r['kind'] == 'charge':   # 예고: 다음 턴에 큰 기술
         popups.append([f'{battle.SKILLS[r["skill"]]["name"]} 준비', av['x'], av['y'] + 90, 1.8, WARN])
@@ -720,7 +729,7 @@ def offset(v):
         e = u * u * (3 - 2 * u)
         fx, fy = anim['from']
         dx, dy = (fx - v['x']) * (1 - e), (fy - v['y']) * (1 - e) + math.sin(u * math.pi) * MOVE_HOP
-    elif anim and anim['actor'] is v['f'] and anim['kind'] == 'taunt':   # 두 번 콩콩
+    elif anim and anim['actor'] is v['f'] and anim['kind'] in ('taunt', 'share'):   # 두 번 콩콩
         u = min(1.0, anim['t'] / anim['dur'])
         dy = abs(math.sin(u * math.pi * 2)) * 12
     elif anim and anim['actor'] is v['f'] and anim['kind'] in ('attack', 'enemy') and 'part' not in v:   # 부위는 제자리에서 휘두른다
@@ -862,6 +871,11 @@ def draw_labels(v):
                 words.append(f'{battle.STATUS_NAMES[s]} {len(f.burn)}' if s == 'burn' and len(f.burn) > 1
                              else battle.STATUS_NAMES[s])
                 col = col or STATUS_COLORS[s]
+            for sk in f.skills:   # 다시 쓸 때까지 기다리는 스킬
+                wait = battle_state.cooldown(f, sk) if f.side == 'ally' else 0
+                if wait:
+                    words.append(f'{battle.SKILLS[sk]["name"]} {wait}턴')
+                    col = col or SOFT
             if words:
                 text.draw(' | '.join(words), x, head + 56, 18, col, 'c')
     if f.alive:   # 이름: 머리 위 (보스 부위는 체력바 바로 위). 고르는 동안 아군은 옆에 고른 행동 / 행동 전

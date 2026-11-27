@@ -14,6 +14,8 @@
     도발한 탱커는 받는 피해 x TAUNT_GUARD
     (도발한 탱커에게 닿지 않는 적, 예를 들어 뒷줄 탱커와 근거리 적은 원래대로 친다)
   · 지원: 서포터만, 아군 하나를 치료 + 이번 턴 공격 힘 보태기
+  · 서포터 생명 나눔(스킬, 자기에게): 지금 체력의 SHARE_COST 를 깎고, 깎은 양의 SHARE_GIVE 만큼 다른 아군 모두를 치료.
+    SHARE_COOLDOWN 턴에 한 번 (cooldown 스킬은 쓴 턴부터 그만큼 지나야 다시 쓴다)
   · 넘기기: 아무것도 안 함
 - 해내기 (queue 순서대로 prepare → execute): 이동 → 수비·지원 → 공격. 같은 단계 안에서는 스피드가 빠른 순
   (아군·적 섞어서. 같으면 아군 먼저, 그다음 칸 순). 먼저 쓰러진 유닛은 행동하지 못한다.
@@ -54,6 +56,9 @@ ADVANCE = 0.5         # 뒷줄 근거리 적이 앞 칸이 비었을 때 앞으�
 STEP = {'move': 0, 'defend': 1, 'support': 1, 'charge': 1, 'attack': 2, 'skill': 2}   # 해내는 단계 (이동 → 수비·지원·자기 스킬·힘 모으기 → 공격·스킬)
 KINDS = ('move', 'defend', 'attack', 'skill', 'support', 'wait')
 WEAK_MUL = 0.7        # 약화: 주는 피해 배율
+SHARE_COST = 0.5      # 생명 나눔: 지금 체력의 이만큼을 깎고
+SHARE_GIVE = 0.5      # 깎은 양의 이만큼을 다른 아군 모두에게 채운다 (체력 100 → 50 깎고 모두 25)
+SHARE_COOLDOWN = 3    # 쓴 턴부터 이만큼 턴이 지나야 다시 (3턴에 한 번)
 BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 이만큼) 피해
 
 # 'basic' 은 공격(평타), 나머지는 스킬 행동에서 고른다. reach None = 쓰는 유닛의 사거리 ('near' 앞줄만 / 'far' 모든 칸)
@@ -65,6 +70,7 @@ BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 
 SKILLS = {
     'basic': {'name': '평타', 'power': 1.0, 'reach': None},
     'taunt': {'name': '도발', 'self': True},
+    'share': {'name': '생명 나눔', 'self': True, 'cooldown': SHARE_COOLDOWN},
     'flame': {'name': '불꽃 휘두르기', 'power': 1.0, 'reach': None, 'burn': 2},
     'flame_wave': {'name': '불길 휩쓸기', 'power': 0.7, 'reach': None, 'area': 'front', 'burn': 1},
     'vine': {'name': '덩굴 묶기', 'power': 0.8, 'reach': None, 'bind': True},
@@ -76,7 +82,7 @@ SKILLS = {
     'burst': {'name': '세 색 폭발', 'power': 1.4, 'reach': 'far', 'area': 'all', 'charge': True},
 }
 STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화'}
-ROLE_SKILLS = {'tank': ['taunt']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
+ROLE_SKILLS = {'tank': ['taunt'], 'support': ['share']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
 
 def neighbors(slot):
@@ -123,6 +129,7 @@ class Fighter:
         self.guards = []                               # 핵: 감싸는 부위들 (Battle 이 채운다)
         self.stack = st.get('stack')                   # 탑: 아래부터 몇 번째 칸 (0 = 맨 아래)
         self.bound = 0                                 # 이 턴까지 묶여서 이동하지 못한다
+        self.ready = {}                                # cooldown 스킬 → 다시 쓸 수 있는 턴
         self.dist = st.get('dist')                     # 부위 보스: 처음 거리 (0 이면 근거리로 닿는다)
         if self.dist is None and self.boss:
             self.dist = 0 if slot in FRONT else 1
@@ -242,7 +249,18 @@ class Battle:
 
     def usable(self, f, skill):
         """스킬을 지금 쓸 수 있는지 (자기 스킬은 언제나, 공격 스킬은 닿는 적이 있으면)."""
+        if self.cooldown(f, skill):
+            return False
+        if skill == 'share':   # 깎을 체력이 있어야
+            return self.share_cost(f) > 0
         return self.self_skill(skill) or bool(self.targets(f, skill))
+
+    def cooldown(self, f, skill):
+        """그 스킬을 다시 쓸 수 있을 때까지 남은 턴 (0 이면 지금 쓸 수 있다)."""
+        return max(0, f.ready.get(skill, 0) - self.round)
+
+    def share_cost(self, f):
+        return int(f.hp * SHARE_COST)
 
     def taunting(self, f):
         return self.taunters.get(f.side) is f and f.alive
@@ -299,7 +317,7 @@ class Battle:
         if kind == 'attack':
             return skill == 'basic' and self.can_hit(f, target)
         if kind == 'skill':
-            if skill not in f.skills:
+            if skill not in f.skills or not self.usable(f, skill):
                 return False
             return target is None if self.self_skill(skill) else self.can_hit(f, target, skill)
         if kind == 'support':
@@ -432,9 +450,13 @@ class Battle:
             return {'kind': kind}
         if kind == 'support':
             return {'kind': kind, 'healed': self.support(f, t)}
+        if kind == 'skill' and SKILLS[a['skill']].get('cooldown'):
+            f.ready[a['skill']] = self.round + SKILLS[a['skill']]['cooldown']
         if kind == 'skill' and self.self_skill(a['skill']):
             if a['skill'] == 'taunt':
                 self.taunters[f.side] = f
+            if a['skill'] == 'share':
+                return dict(self.share(f), kind='share')
             return {'kind': a['skill']}
         if kind == 'charge':   # 힘을 모은다: 다음 턴에 쓴다
             f.charging = a['skill']
@@ -508,6 +530,19 @@ class Battle:
         if self.taunting(target):
             mul *= TAUNT_GUARD
         return max(1, round(attacker.atk * mul))
+
+    def share(self, f):
+        """생명 나눔: f 의 체력을 깎아 다른 아군 모두를 치료. {'cost', 'healed': [(아군, 치료한 양)]}."""
+        cost = self.share_cost(f)
+        f.hp -= cost
+        give = round(cost * SHARE_GIVE)
+        healed = []
+        for x in self.alive(f.side):
+            if x is not f:
+                before = x.hp
+                x.hp = min(x.max_hp, x.hp + give)
+                healed.append((x, x.hp - before))
+        return {'cost': cost, 'healed': healed}
 
     def support(self, supporter, ally):
         """서포터: 아군 치료 + 이번 턴 공격 힘 보태기. 치료한 양."""
