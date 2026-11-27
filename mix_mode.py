@@ -2,7 +2,7 @@
 
 - 위: 섞을 잉크 쪽지 셋 — 빨강 + 초록 → 노랑(번개), 초록 + 파랑 → 청록(얼음), 빨강 + 파랑 → 자홍(독) (PRD 5장).
   재료가 없는 쪽지는 흐리게
-- 가운데: 그릇. 고른 두 잉크가 따로 담겨 있다
+- 가운데: 그릇. 고른 두 잉크가 양쪽에 나란히 부어져 있고, 양이 많을수록 높이 찬다 (mix_liquid)
 - 아래: 섞을 양 (-10 / -1 / +1 / +10 / 최대, 마우스 휠). 재료 두 잉크를 양만큼씩 써서 섞은 잉크를 양만큼 만든다 (1 + 1 → 1).
   내 유닛에 놓은 유닛에 드는 잉크는 쓸 수 없다 (save_data.max_mix)
 - 왼쪽: 남은 잉크
@@ -17,9 +17,10 @@ import math
 
 from pico2d import (clear_canvas, update_canvas, draw_rectangle, SDL_QUIT, SDL_KEYDOWN, SDL_MOUSEMOTION,
                     SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT, SDLK_ESCAPE)
-from sdl2 import SDL_MOUSEWHEEL, SDL_SetTextureColorMod
+from sdl2 import SDL_MOUSEWHEEL, SDL_SetTextureScaleMode, SDL_ScaleModeLinear
 
 import game_framework
+import mix_liquid
 import name_field
 import painter
 import prepare_mode
@@ -30,6 +31,7 @@ import stats
 import text
 import title_mode
 from assets import image
+from live_image import LiveImage
 from title_effects import InkSplash, sparkle_burst
 from ui_button import Button
 
@@ -46,8 +48,8 @@ BOWL_RX, BOWL_RY = 150, 46
 BOWL_IMG_DY = 125 - 70                         # 그릇 이미지 가운데 = 입구 가운데보다 이만큼 아래 (이미지 h 250, 입구 y 70)
 AMOUNT_Y = 92                                  # 양 줄
 INK_X, INK_TOP, INK_STEP = 66, 400, 40         # 왼쪽 남은 잉크
-SWIRL_FRAMES = 36                              # 소용돌이 붓자국 돌린 그림 수 (tools/gen_mix.py)
 STIR_MIN_R, STIR_MAX_R = 18, BOWL_RX + 60      # 그릇 가운데에서 이만큼 사이를 돌려야 저어진다
+LIQUID_SCALE = 2                               # 그릇 속 물감은 이만큼 작게 그려 늘린다
 DONE_TIME = 1.4                                # 다 섞인 뒤 고르기로 돌아갈 때까지
 SPEED_LO, SPEED_HI, SPEED_MAX = 1.0, 2.0, 3.0  # 알맞은 젓기 빠르기 (초당 바퀴), 속도 막대 끝
 GRADES = ((0.85, '완벽', 1.3), (0.6, '좋음', 1.15), (0.35, '보통', 1.0), (0.0, '아쉬움', 0.75))   # 잘 저은 비율 이상 → 등급, 배율
@@ -73,6 +75,7 @@ last_stir = 0.0         # 직전 프레임의 stir
 good = total = 0.0      # 앞으로 저은 각도 중 알맞은 빠르기로 저은 각도 / 전체
 spill_t = 0.0
 made = 0                # 이번에 만든 잉크 (등급 배율을 곱한 양)
+liquid_img = None       # 그릇 안쪽 (mix_liquid 가 그린 것을 올리는 텍스처)
 buttons = []
 amount_buttons = []
 mix_button = None
@@ -138,14 +141,13 @@ def progress():
 
 # ---------------------------------------------------------------- 행동
 def start_stir():
-    global phase, stir, stir_angle, stirring
+    global phase, stir, stir_angle, stirring, speed, last_stir, good, total, swirl
     if amount <= 0:
         say('잉크 부족' if max_amount() == 0 else '양 선택')
         return
-    global speed, last_stir, good, total
     phase = 'stir'
     stir, stir_angle, stirring = 0.0, None, False
-    speed = last_stir = good = total = 0.0
+    speed = last_stir = good = total = swirl = 0.0
     sound.sfx('confirm')
 
 
@@ -321,21 +323,11 @@ def update():
         if done_t >= DONE_TIME:
             phase = 'pick'
             set_amount(amount)
-    else:
-        swirl += dt * 0.3
 
 
 # ---------------------------------------------------------------- 그리기
 def lerp(a, b, k):
     return tuple(round(x + (y - x) * k) for x, y in zip(a, b))
-
-
-def tinted(img, rgb, x, y, w=None, h=None, alpha=1.0, rot=0.0):
-    SDL_SetTextureColorMod(img.texture, *rgb)
-    img.opacify(alpha)
-    img.composite_draw(rot, '', x, y, w or img.w, h or img.h)
-    img.opacify(1)
-    SDL_SetTextureColorMod(img.texture, 255, 255, 255)
 
 
 def draw_ink_icon(color, x, y, w=34, h=40, alpha=1.0):
@@ -369,33 +361,29 @@ def draw_cards():
 
 
 def draw_bowl():
+    """그릇: 안쪽(벽 + 물감, 매 프레임 새로 그린 한 장) 위에 그릇 그림을 얹어 테두리가 가장자리를 덮는다."""
+    global liquid_img
     a, b = (painter.RGB[c] for c in painter.MIXES[recipe])
     goal = painter.RGB[recipe]
     k = 1.0 if phase == 'done' else (progress() if phase == 'stir' else 0.0)
-    liquid = image('mix', 'liquid.png')
-    full = amount > 0 or phase != 'pick'
-    start = lerp(lerp(a, b, 0.5), (252, 246, 236), 0.62)   # 아직 안 섞인 물: 두 색 반반을 아주 옅게 (크림빛)
-    base = lerp(start, goal, k ** 0.7) if full else (236, 230, 240)
-    bowl = image('mix', 'bowl.png')
-    bowl.draw(BOWL_X, BOWL_Y - BOWL_IMG_DY)
-    tinted(liquid, base, BOWL_X, BOWL_Y, liquid.w - 10, liquid.h - 6, 0.95 if full else 0.6)
-    if full:
-        draw_swirl(a, b, goal, k)
-    if phase == 'stir':
+    level = mix_liquid.level_of(amount)
+    twist = swirl if phase != 'pick' else 0.12 * math.sin(t * 1.3)   # 고를 때는 살랑살랑만
+    # 반 크기로 그려 두 배로 늘린다 (물감은 부드러워도 되고, 매 프레임 그리는 몫이 1/4)
+    rgba = mix_liquid.render(BOWL_RX / LIQUID_SCALE, BOWL_RY / LIQUID_SCALE, a, b, goal, k, twist, level)
+    if liquid_img is None:
+        liquid_img = LiveImage(rgba.shape[1], rgba.shape[0], rgba)
+        SDL_SetTextureScaleMode(liquid_img.texture, SDL_ScaleModeLinear)   # 늘려도 계단지지 않게
+    else:
+        liquid_img.upload(rgba)
+    liquid_img.draw(BOWL_X, BOWL_Y, liquid_img.w * LIQUID_SCALE, liquid_img.h * LIQUID_SCALE)
+    image('mix', 'bowl.png').draw(BOWL_X, BOWL_Y - BOWL_IMG_DY)
+    if phase == 'stir' and level is not None:   # 저을 자리: 물감 면 위 점선 원
+        drop, lrx, _ = mix_liquid.surface(BOWL_RX, BOWL_RY, level)
+        sc = lrx / BOWL_RX
         ring = image('mix', 'ring.png')
         ring.opacify(0.35 + 0.25 * math.sin(t * 4) if not stirring else 0.2)
-        ring.draw(BOWL_X, BOWL_Y)
+        ring.draw(BOWL_X, BOWL_Y - drop, ring.w * sc, ring.h * sc)
         ring.opacify(1)
-
-
-def draw_swirl(a, b, goal, k):
-    """두 색 수채 붓자국이 마주 보며 감겨 돈다 (같은 그림을 반 바퀴 돌린 것).
-    섞일수록 색이 목표 색으로 바뀌며 옅어져 물에 풀린다."""
-    f = int(swirl % (2 * math.pi) / (2 * math.pi) * SWIRL_FRAMES) % SWIRL_FRAMES
-    alpha = 0.9 * (1 - k) ** 1.3 + 0.05
-    for arm, col in enumerate((a, b)):
-        img = image('mix', f'swirl_{(f + arm * SWIRL_FRAMES // 2) % SWIRL_FRAMES:02d}.png')
-        tinted(img, lerp(col, goal, k * 0.8), BOWL_X, BOWL_Y, img.w - 10, img.h - 6, alpha)
 
 
 def draw_amount():
@@ -454,7 +442,7 @@ def draw_ink():
         if used:
             text.draw(f'-{amount}', INK_X + 80, y - 3, 18, (200, 80, 90))
         elif phase == 'pick' and amount and c == recipe:
-            text.draw(f'+{amount}', INK_X + 80, y - 3, 18, (70, 150, 100))
+            text.draw(f'+{yield_of(amount, 0)}~{yield_of(amount, 1)}', INK_X + 80, y - 3, 18, (70, 150, 100))
 
 
 def draw_toast():

@@ -4,8 +4,6 @@
 - prepare/ink_yellow·cyan·magenta.png: 잉크병 (gen_prepare.ink_icon 과 같은 그림)
 - mix/recipe.png, recipe_on.png: 섞을 잉크 고르는 쪽지 (고르면 노랗게)
 - mix/bowl.png: 잉크를 젓는 그릇 (안쪽은 비어 있어 아래에 그린 물감이 보인다)
-- mix/liquid.png: 그릇 안 물감 (흰색, 그릴 때 색을 곱한다)
-- mix/swirl_00..35.png: 소용돌이 물감 붓자국 한 줄기 (흰색 수채, 그릇 입구처럼 납작). 10도씩 돌린 36장
 - mix/ring.png: 저을 자리를 알려 주는 점선 원
 - mix/button_*.png: 섞기, 양 고르기 버튼
 
@@ -67,72 +65,6 @@ def bowl():
     return sh.result()
 
 
-def liquid():
-    sh = Sheet(2 * BOWL_RX + 8, 2 * BOWL_RY + 8, seed=1420)
-    sh.fill_poly(ellipse_points(BOWL_RX + 4, BOWL_RY + 4, BOWL_RX + 1, BOWL_RY + 1, n=64), (255, 255, 255))
-    return sh.result()
-
-
-SWIRL_FRAMES = 36
-
-
-def swirl(frame, ss=3):
-    """가운데에서 바깥으로 감기는 수채 붓자국 한 줄기. 흰색이라 그릴 때 색을 곱한다.
-    - 원 위에서 길을 잡고 세로만 눌러 그릇 입구처럼 납작하게
-    - 가장자리는 손으로 그은 듯 살짝 울퉁불퉁 (그 울퉁불퉁함은 프레임마다 같아 돌 때 떨리지 않는다)
-    - 물감이 가장자리에 고여 더 진하고, 옆에 붓털 자국 가는 줄 두 가닥"""
-    import math
-    import numpy as np
-    from PIL import Image, ImageDraw, ImageFilter
-    w, h = 2 * BOWL_RX + 8, 2 * BOWL_RY + 8
-    cx, cy, sq = w / 2, h / 2, BOWL_RY / BOWL_RX
-    rot = frame / SWIRL_FRAMES * 2 * math.pi
-    n = 90
-    wob = [1 + 0.12 * math.sin(i * 0.7) + 0.08 * math.sin(i * 1.9 + 1) for i in range(n + 1)]
-
-    def path(off_r=0.0, twist=2.7):
-        pts = []
-        for i in range(n + 1):
-            u = i / n
-            r = (0.08 + 0.74 * u) * BOWL_RX + off_r * u
-            a = rot + u * twist
-            pts.append((r * math.cos(a), r * math.sin(a), u, i))
-        return pts
-
-    def band(pts, width):
-        """원 위의 길 → 굵기 width(u) 띠 다각형 (그릇 좌표, 세로 납작)."""
-        left, right = [], []
-        for k, (x, y, u, i) in enumerate(pts):
-            x2, y2 = pts[min(k + 1, len(pts) - 1)][:2]
-            x1, y1 = pts[max(k - 1, 0)][:2]
-            dx, dy = x2 - x1, y2 - y1
-            d = math.hypot(dx, dy) or 1
-            nx, ny = -dy / d, dx / d
-            hw = width(u) * wob[i] / 2
-            for side, s in ((left, 1), (right, -1)):
-                px, py = x + nx * hw * s, y + ny * hw * s
-                side.append(((cx + px) * ss, (cy - py * sq) * ss))   # 위가 + (게임 좌표와 같은 방향으로 돈다)
-        return left + right[::-1]
-
-    def mask(poly, blur):
-        m = Image.new('L', (w * ss, h * ss), 0)
-        ImageDraw.Draw(m).polygon(poly, fill=255)
-        return m.resize((w, h), Image.LANCZOS).filter(ImageFilter.GaussianBlur(blur))
-
-    main = mask(band(path(), lambda u: 30 * math.sin(math.pi * (0.06 + 0.88 * u)) ** 0.7), 0.8)
-    hair = [mask(band(path(o, 2.7 + t), lambda u: 2.6 * math.sin(math.pi * u)), 0.5)
-            for o, t in ((19, -0.05), (-17, 0.08))]
-    m = np.asarray(main, np.float32) / 255
-    inner = np.asarray(main.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(1.2)), np.float32) / 255
-    edge = np.clip(m - inner, 0, 1)                       # 가장자리 고임
-    a = m * 0.62 + edge * 0.9
-    for hm in hair:
-        a = np.maximum(a, np.asarray(hm, np.float32) / 255 * 0.55)
-    a = (np.clip(a, 0, 1) * 255).astype(np.uint8)
-    rgba = np.dstack([np.full(a.shape, 255, np.uint8)] * 3 + [a])
-    return Image.fromarray(rgba, 'RGBA')
-
-
 def ring():
     """저을 자리: 그릇 입구 위 점선 원."""
     w, h = 2 * BOWL_RX + 40, 2 * BOWL_RY + 40
@@ -159,9 +91,6 @@ def main():
     save(recipe(False), 'recipe.png')
     save(recipe(True), 'recipe_on.png')
     save(bowl(), 'bowl.png')
-    save(liquid(), 'liquid.png')
-    for f in range(SWIRL_FRAMES):
-        save(swirl(f), f'swirl_{f:02d}.png')
     save(ring(), 'ring.png')
     for i, (name, label, tint, size, fs) in enumerate(BUTTONS):
         for hover in (False, True):
