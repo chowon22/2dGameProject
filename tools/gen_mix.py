@@ -20,9 +20,11 @@ from sketch import Sheet, ellipse_points, PASTEL, PLUM  # noqa: E402
 
 OUT = os.path.join(pastel.ROOT, 'image', 'mix')
 INK_ICONS = {'yellow': (240, 200, 84), 'cyan': (96, 196, 206), 'magenta': (210, 110, 186)}
-BOWL_RX, BOWL_RY = 150, 46        # 그릇 입구 (mix_mode.BOWL_RX·RY 와 맞춘다)
-BOWL_W, BOWL_H = 360, 250
-BOWL_TOP = 70                     # 그릇 이미지 안 입구 가운데 y (PIL)
+BOWL_RX, BOWL_RY = 150, 80        # 그릇 입구 (mix_mode.BOWL_RX·RY 와 맞춘다). 위에서 내려다봐 입구가 둥글다
+BOWL_BELLY = 44                   # 입구 앞 테 아래로 보이는 몸통 높이 (위에서 보니 짧다)
+BOWL_W = 360
+BOWL_TOP = BOWL_RY + 8 + 10       # 그릇 이미지 안 입구 가운데 y (PIL)
+BOWL_H = BOWL_TOP + BOWL_RY + 8 + BOWL_BELLY + 14
 
 
 def save(img, name, folder=OUT):
@@ -39,29 +41,35 @@ def recipe(on):
 
 
 def bowl():
-    """위에서 비스듬히 본 그릇: 입구 타원 테두리 + 아래로 둥근 몸통. 입구 안쪽은 투명."""
+    """위에서 내려다본 그릇: 둥근 입구 테두리 + 앞쪽 아래로 살짝 보이는 둥근 몸통. 입구 안쪽은 투명."""
+    import math
     sh = Sheet(BOWL_W, BOWL_H, seed=1410)
     sh.line = PLUM
     cx, cy = BOWL_W / 2, BOWL_TOP
-    rim = ellipse_points(cx, cy, BOWL_RX + 14, BOWL_RY + 8, n=64)
-    # 몸통: 입구 아래 반원 → 바닥
-    belly = ellipse_points(cx, cy, BOWL_RX + 14, BOWL_RY + 8, n=32, start=0, sweep=3.14159)[::-1]
-    body = [(cx + BOWL_RX + 14, cy)] + [(cx + (BOWL_RX + 14) * 0.98, cy + 60), (cx + 96, cy + 140),
-                                        (cx, cy + 158), (cx - 96, cy + 140), (cx - (BOWL_RX + 14) * 0.98, cy + 60),
-                                        (cx - BOWL_RX - 14, cy)] + belly
-    sh.fill_poly(body, (250, 244, 236))
-    sh.wash(cx + 40, cy + 90, 70, 40, PASTEL['sky'], alpha=90, layers=2, blur=6)
-    sh.wash(cx - 60, cy + 70, 50, 30, PASTEL['lavender'], alpha=80, layers=2, blur=6)
-    sh.wash(cx - 80, cy + 50, 14, 30, (255, 255, 255), alpha=170, layers=2, blur=2)   # 반짝
-    # 받침
-    foot = ellipse_points(cx, cy + 156, 62, 12, n=32)
-    sh.fill_poly(foot, (238, 228, 222))
-    sh.stroke(foot, 3.0, amp=0.4)
-    sh.stroke([(cx + BOWL_RX + 14, cy), (cx + (BOWL_RX + 14) * 0.98, cy + 60), (cx + 96, cy + 140), (cx, cy + 158),
-               (cx - 96, cy + 140), (cx - (BOWL_RX + 14) * 0.98, cy + 60), (cx - BOWL_RX - 14, cy)], 4.0, amp=0.6)
+    ox, oy = BOWL_RX + 14, BOWL_RY + 8          # 테 바깥
+    rim = ellipse_points(cx, cy, ox, oy, n=72)
+    # 몸통 윤곽: 테 양 끝에서 아래로 불룩하게 (가운데로 갈수록 더 내려가고 조금 좁아진다)
+    out = [(cx + ox * math.cos(a) * (1 - 0.12 * math.sin(a)), cy + oy * math.sin(a) + BOWL_BELLY * math.sin(a) ** 0.9)
+           for a in (math.pi * i / 40 for i in range(41))]
+    lower_rim = ellipse_points(cx, cy, ox, oy, n=40, start=0, sweep=math.pi)
+    body = out + lower_rim[::-1]
+    # 몸통 색: 테 바로 아래는 밝고 아래 곡선 쪽으로 갈수록 살짝 그늘 (얼룩 없이 매끈한 도자기)
+    import numpy as np
+    from PIL import Image
+    ss = sh.ss
+    yy = np.arange(BOWL_H * ss, dtype=np.float32)[:, None] / ss
+    k = np.clip((yy - (cy + oy * 0.3)) / (oy * 0.7 + BOWL_BELLY), 0, 1) ** 1.4
+    top, low = np.array((252, 249, 244), np.float32), np.array((228, 222, 232), np.float32)
+    grad = top + (low - top) * k[..., None]
+    rgb = np.broadcast_to(grad, (BOWL_H * ss, BOWL_W * ss, 3)).astype(np.uint8)
+    shade = Sheet(BOWL_W, BOWL_H)
+    shade.img = Image.fromarray(np.dstack([rgb, np.full(rgb.shape[:2], 255, np.uint8)]), 'RGBA')
+    sh.masked(shade, pastel.poly_mask((BOWL_W, BOWL_H), body))
+    sh.wash(cx - 92, cy + oy + 14, 26, 6, (255, 255, 255), alpha=150, layers=2, blur=3)   # 왼쪽 반짝
+    sh.stroke(out, 4.0, amp=0.6)
     # 입구 테 (두께 있는 고리)
     sh.stroke(rim, 4.0, amp=0.5)
-    sh.stroke(ellipse_points(cx, cy, BOWL_RX + 2, BOWL_RY, n=64), 2.6, amp=0.4)
+    sh.stroke(ellipse_points(cx, cy, BOWL_RX + 2, BOWL_RY, n=72), 2.6, amp=0.4)
     return sh.result()
 
 

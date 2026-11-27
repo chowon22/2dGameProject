@@ -43,9 +43,9 @@ FADE_IN = 0.18
 
 RECIPES = tuple(painter.MIXES)                 # 섞은 잉크들 (쪽지 순서)
 CARD_Y, CARD_GAP, CARD_X0 = 548, 340, 300      # 쪽지 줄
-BOWL_X, BOWL_Y = 640, 342                      # 그릇 입구 가운데 (tools/gen_mix.py BOWL_TOP)
-BOWL_RX, BOWL_RY = 150, 46
-BOWL_IMG_DY = 125 - 70                         # 그릇 이미지 가운데 = 입구 가운데보다 이만큼 아래 (이미지 h 250, 입구 y 70)
+BOWL_X, BOWL_Y = 640, 320                      # 그릇 입구 가운데 (tools/gen_mix.py BOWL_TOP)
+BOWL_RX, BOWL_RY = 150, 80                     # 위에서 내려다본 입구 (tools/gen_mix.py 와 같게)
+BOWL_IMG_DY = 244 / 2 - 98                     # 그릇 이미지 가운데 = 입구 가운데보다 이만큼 아래 (이미지 h 244, 입구 y 98)
 AMOUNT_Y = 92                                  # 양 줄
 INK_X, INK_TOP, INK_STEP = 66, 400, 40         # 왼쪽 남은 잉크
 STIR_MIN_R, STIR_MAX_R = 18, BOWL_RX + 60      # 그릇 가운데에서 이만큼 사이를 돌려야 저어진다

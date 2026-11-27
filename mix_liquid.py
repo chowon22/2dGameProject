@@ -1,7 +1,7 @@
 """잉크 섞기 그릇 속 물감 (mix_mode). pico2d 와 무관한 순수 numpy 그림이라 따로 테스트할 수 있다 (tests/test_mix.py).
 
 그릇 입구(납작한 타원) 크기의 RGBA 한 장을 매 프레임 새로 그린다.
-- 수위: 양이 많을수록 물감이 높이 차고(넓게), 적으면 바닥에 작게 고인다. 물감 위로는 그릇 안쪽 벽이 보인다
+- 수위: 양이 많을수록 물감이 높이 차고(넓게), 적으면 바닥에 작게 고인다. 위에서 내려다봐 물감 둘레로 그릇 안쪽 벽이 보인다
 - 마블링: 두 잉크가 처음엔 양쪽에 나란히 부어져 있다. 저으면 가운데가 가장자리보다 빨리 돌아
   (가운데일수록 많이 도는 회전) 두 색이 점점 가늘고 촘촘한 나선 띠로 늘어난다
 - 섞일수록(k) 띠 경계가 흐려지고 색이 섞은 잉크 색으로 바뀐다
@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 
-DEPTH = 34            # 수위가 0 일 때 물감 면이 입구보다 이만큼 아래 (px)
+DEPTH = 26            # 수위가 0 일 때 물감 면이 입구보다 이만큼 아래 (px)
 WALL = np.array((246, 240, 232), np.float32)      # 그릇 안쪽 벽
 WALL_DARK = np.array((214, 204, 210), np.float32)
 
@@ -60,13 +60,13 @@ def _geometry(rx, ry, level, pad):
         u, v = x / lrx, (y + drop) / lry
         u, v = np.broadcast_to(u, (h, w)), np.broadcast_to(v, (h, w))
         r = np.sqrt(u * u + v * v)
-        # 물감: 물감 면 타원 안 + 면보다 앞쪽(아래)은 그릇 앞벽에 가려 보이는 만큼 모두 물감
-        liquid = np.maximum(np.clip((1 - r) * lry, 0, 1), (v < 0).astype(np.float32))[..., None]
+        # 물감: 물감 면 타원 안 (위에서 내려다보니 면 둘레로 안쪽 벽이 다 보인다. 입구 밖으로 나가는 앞쪽은 앞 테에 가려진다)
+        liquid = np.clip((1 - r) * lry, 0, 1)[..., None]
         theta = np.arctan2(v, u)
         rc = np.minimum(r, 1.15)
         rim = np.clip((rc - 0.82) / 0.18, 0, 1)[..., None]
         hl = np.exp(-(((u + 0.42) / 0.32) ** 2 + ((v - 0.5) / 0.16) ** 2))[..., None]
-        edge = (np.exp(-((r - 1) * lry / 3.0) ** 2) * (v >= 0))[..., None]   # 물감이 벽에 닿는 선 위 옅은 그늘
+        edge = np.exp(-((r - 1) * lry / 3.0) ** 2)[..., None]   # 물감이 벽에 닿는 선 둘레 옅은 그늘
         geo.update(liquid=liquid, rc=rc, spin_k=(1.0 - 0.85 * rc),
                    base_angle=theta + math.pi / 2 + 0.3 + 0.35 * np.sin(3.1 * rc + 1.3) + 0.12 * np.sin(2 * theta + 5 * rc),
                    shade=(1 - 0.16 * rim) * (1 + 0.035 * grain[..., None]), hl=0.35 * hl,
