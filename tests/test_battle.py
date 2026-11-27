@@ -116,9 +116,9 @@ class BattleTest(unittest.TestCase):
         return done
 
     def test_neighbors(self):
-        self.assertEqual(battle.neighbors(0), [1, 3])
-        self.assertEqual(battle.neighbors(4), [1, 3, 5])
-        self.assertEqual(battle.neighbors(2), [1, 5])
+        self.assertEqual(battle.neighbors(0), [1, 3, 4])                # 대각선도
+        self.assertEqual(battle.neighbors(4), [0, 1, 2, 3, 5])
+        self.assertEqual(battle.neighbors(2), [1, 4, 5])
 
     def test_reach(self):
         b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}, {'hp': 10, 'atk': 1, 'role': 'ranged'}],
