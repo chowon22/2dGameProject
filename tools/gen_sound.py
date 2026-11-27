@@ -311,6 +311,7 @@ def sfx_all(only=None):
     # ---- 잉크 섞기: 그릇 속 물감을 젓는 소리. 액체 소리는 아주 작은 거품이 잔뜩 터지는 소리라서
     #      (거품 하나 = 음이 살짝 올라가며 금방 사라지는 사인, 작을수록 높고 작다) 거품 구름만 (낮은 물결은 뺐다).
     #      한 번 휘젓는 길이 0.5초, 세 가지를 번갈아 튼다
+    STIR_PITCH = 0.7   # 거품 음 높이 배율 (1 = 처음 소리, 0.7 ≈ 반 옥타브 낮게)
     for i in range(3):
         reseed(f'stir_{i}')
         d = 0.5
@@ -321,13 +322,13 @@ def sfx_all(only=None):
         for _ in range(n):
             # 출렁임이 클 때 거품이 많이 생긴다
             at = d * np.clip(0.5 + 0.28 * rng.standard_normal(), 0.02, 0.9)
-            f0 = float(np.exp(rng.uniform(np.log(380), np.log(1700))))
-            tau = float(np.clip(9.0 / f0, 0.004, 0.022))
+            f0 = float(np.exp(rng.uniform(np.log(380), np.log(1700)))) * STIR_PITCH
+            tau = float(np.clip(9.0 / f0, 0.004, 0.022 / STIR_PITCH))
             bd = tau * 5
             bt = t(bd)
             f = f0 * (1 + 0.9 * bt / bd)                                         # 터지며 음이 올라간다
             bub = np.sin(2 * np.pi * np.cumsum(f) / sr) * np.exp(-bt / tau) * np.minimum(1, bt / 0.0006)
-            amp = (f0 / 380) ** -0.55 * rng.uniform(0.35, 1.0)
+            amp = (f0 / (380 * STIR_PITCH)) ** -0.55 * rng.uniform(0.35, 1.0)
             s0 = int(at * sr)
             seg = bub[:max(0, len(out) - s0)] * amp * 0.5
             out[s0:s0 + len(seg)] += seg
