@@ -323,6 +323,16 @@ class BossTest(unittest.TestCase):
         b, p = self.make([{'hp': 99, 'atk': 5, 'role': 'melee'}], [1])
         self.assertNotIn(p['chief_wings'], b.targets(b.allies[0]))
 
+    def test_wings_come_closer(self):
+        b, p = self.make([{'hp': 99, 'atk': 5, 'role': 'melee'}], [1])
+        wings = p['chief_wings']
+        self.assertEqual(b.boss_dist(wings), 1)
+        p['chief_flame'].hp = 0
+        self.assertEqual(b.boss_dist(wings), 1)                         # 거리 0 인 덩굴 팔이 남았다
+        p['chief_vine'].hp = 0                                           # 잠긴 핵은 셈하지 않는다
+        self.assertEqual(b.boss_dist(wings), 0)                         # 거리 0 이 다 없어지면 다가온다
+        self.assertEqual(b.targets(b.allies[0]), [wings])               # 근딜도 날개를 친다
+
     def test_melee_reaches_every_front_part(self):
         b, p = self.make([{'hp': 99, 'atk': 5, 'role': 'melee'}], [0])   # 맨 위 줄에서도 아래 덩굴 팔까지
         p['chief_flame'].hp = 0
@@ -496,6 +506,7 @@ class TowerTest(unittest.TestCase):
         self.assertEqual((green.slot, blue.slot), slots[:2])
         self.assertEqual((b.level(green), b.level(blue)), (0, 1))
         self.assertEqual(b.targets(b.allies[0]), [green])               # 이제 초록이 맨 아래
+        self.assertEqual((b.boss_dist(green), b.boss_dist(blue)), (0, 1))   # 거리도 한 칸씩 다가온다
         r = b.hit(b.allies[0], green, 'basic')
         self.assertEqual(r['sunk'], [blue])
         self.assertEqual(blue.slot, slots[0])

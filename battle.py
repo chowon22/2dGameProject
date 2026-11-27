@@ -31,7 +31,10 @@
 - 보스 공격 스킬: 몬스터마다 attack 에 적힌 스킬로 친다. area 스킬은 닿는 아군 모두를 (도발에 끌리지 않는다),
   bind 스킬은 맞은 아군을 다음 턴 이동하지 못하게 묶는다
 - 탑(stack): 부위가 아래(0)부터 쌓여 있다. 아래 칸이 쓰러지면 남은 칸들이 한 칸씩 내려앉아 아래 칸들의 자리를
-  차지한다 (sunk). 맨 아래 칸 자리가 앞줄이면 근거리로는 맨 아래만 닿는다
+  차지한다 (sunk)
+- 거리(dist): 부위마다 0, 1, 2… 근거리는 거리 0 인 부위만 (어느 줄에서든) 친다. 거리 0 부위가 다 없어지면
+  (잠긴 핵은 셈하지 않는다) 남은 부위가 한 칸씩 다가온다 (거리 -1). 원거리는 거리와 상관없이 다 닿는다.
+  대장은 팔·핵 0, 날개 1 (팔을 다 부수면 날개가 다가온다). 탑은 아래 칸부터 0, 1, 2
 - 부위는 자리를 스스로 옮기지 않는다 (뒷줄 근거리 적이 앞으로 나오는 ADVANCE 를 하지 않는다)
 - 보스 패턴: 부위마다 pattern 의 스킬을 차례로 쓴다. charge 스킬은 한 턴 힘을 모으고(예고) 다음 턴에 쓴다.
   감싸인 핵은 잠자코 있다가 팔이 다 없어져 드러나면 깨어나 제 패턴대로 움직인다
@@ -120,6 +123,9 @@ class Fighter:
         self.guards = []                               # 핵: 감싸는 부위들 (Battle 이 채운다)
         self.stack = st.get('stack')                   # 탑: 아래부터 몇 번째 칸 (0 = 맨 아래)
         self.bound = 0                                 # 이 턴까지 묶여서 이동하지 못한다
+        self.dist = st.get('dist')                     # 부위 보스: 처음 거리 (0 이면 근거리로 닿는다)
+        if self.dist is None and self.boss:
+            self.dist = 0 if slot in FRONT else 1
 
     @property
     def locked(self):
@@ -214,9 +220,19 @@ class Battle:
             return False
         if self.skill_reach(f, skill) == 'far':
             return True
-        if target.boss and target.slot in FRONT:   # 보스 앞줄 부위(팔·핵·탑 맨 아래)는 근거리면 어느 줄에서든
-            return True
+        if target.boss:   # 보스 부위: 거리 0 이면 근거리로 어느 줄에서든
+            return self.boss_dist(target) == 0
         return target.slot in FRONT and abs(target.slot % 3 - f.slot % 3) <= 1   # 가까운 앞줄 (옆 줄까지)
+
+    def boss_dist(self, x):
+        """부위 x 의 지금 거리: 처음 거리에서, 더 가까운 부위가 다 없어진 만큼 다가온다.
+        (거리 0 부위가 다 없어지면 1 이상이 -1, 또 다 없어지면 또 -1 … 을 한 번에: 남은 칠 수 있는 부위 중 가장 가까운 거리를 뺀다)"""
+        near = [p.dist for p in self.side(x.side) if p.boss == x.boss and p.alive and not p.locked]
+        return max(0, x.dist - min(near, default=x.dist))
+
+    def near(self, x):
+        """근거리로 닿는 자리에 있다: 보스 부위는 거리 0, 그 밖은 앞줄."""
+        return self.boss_dist(x) == 0 if x.boss else x.slot in FRONT
 
     def targets(self, f, skill='basic'):
         return [t for t in self.alive(self.foe_side(f)) if self.can_hit(f, t, skill)]
@@ -242,7 +258,7 @@ class Battle:
     def area_targets(self, f, skill):
         """범위 스킬이 맞히는 상대들: 'front' 앞줄 모두, 'all' 닿는 상대 모두."""
         if self.area(skill) == 'front':
-            return [x for x in self.alive(self.foe_side(f)) if x.slot in FRONT]
+            return [x for x in self.alive(self.foe_side(f)) if self.near(x)]
         return self.targets(f, skill)
 
     # ------------------------------------------------------------ 고르기

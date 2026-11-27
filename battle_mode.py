@@ -402,7 +402,7 @@ def miss_reason(f, g, sk):
         return ''
     if g.locked:
         return '잠김'
-    if g.slot not in battle.FRONT and battle_state.skill_reach(f, sk) != 'far':
+    if not battle_state.near(g) and battle_state.skill_reach(f, sk) != 'far':
         return '원거리만'
     return '사거리 밖'
 
