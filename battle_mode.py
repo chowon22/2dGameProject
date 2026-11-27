@@ -74,6 +74,7 @@ LUNGE = 0.42                               # 상대 쪽으로 다가가는 정�
 FADE_IN = 0.3
 DRAWN_STATUSES = ('bind', 'burn')         # 글씨 대신 몸에 겹쳐 그리는 상태 이상 (image/status, tools/gen_status.py)
 BURN_FRAMES, BURN_FPS = 4, 8               # 화상 불꽃 그림 수, 1초에 넘기는 수
+SPOT_MID = {False: 52, True: 50}           # spot.png / spot_on.png 그림의 실제 가운데 x (도화지 104px)
 MASK_GROW = 6                              # 부위 누르는 곳을 그림보다 넓힌 픽셀 (assets.mask grow)
 HURT_MIN = stats.HURT_MIN                  # 쓰러질 때 여기서부터 사라진다
 HIT_FLASH = 0.3                            # 맞는 순간 흔들리며 흐려지는 시간
@@ -996,6 +997,7 @@ def draw_boss():
             spot_img = image('draw', 'spot_on.png' if on else 'spot.png')
             sx, sy = boss_foot(parts) or (gx, gy)
             k = gw * 1.15 / spot_img.w
+            sx += (spot_img.w / 2 - SPOT_MID[bool(on)]) * k   # 원 그림이 도화지 가운데에서 비껴 있는 만큼 (크게 늘리면 티가 난다)
             spot_img.draw(sx, sy, spot_img.w * k, spot_img.h * k)
     glow = 0.0
     if picked:   # 칠 수 있는 부위는 밝게, 못 치는 부위(잠김·사거리 밖)는 옅게
