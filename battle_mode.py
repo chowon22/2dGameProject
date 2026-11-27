@@ -74,7 +74,10 @@ PLAN_WORDS = {'move': '이동', 'defend': '수비', 'attack': '공격', 'skill':
 SHARE_TIME = 0.7                           # 생명 나눔 연출 시간
 CHARGE_TIME = 0.8                          # 힘 모으기 연출 시간
 WARN = (226, 120, 40)                      # 힘 모으기 예고 글씨 색
-STATUS_COLORS = {'bind': (80, 150, 80), 'burn': (214, 96, 60), 'weak': (110, 120, 200), 'freeze': (70, 160, 215)}
+STATUS_COLORS = {'bind': (80, 150, 80), 'burn': (214, 96, 60), 'weak': (110, 120, 200), 'freeze': (70, 160, 215),
+                 'slow': (90, 130, 190), 'poison': (170, 70, 160)}
+GROW_COLOR = (70, 150, 100)                # 풀 회복 글씨
+POISON_TINT = (225, 175, 235)              # 독 오른 몸: 보랏빛
 TEMPO = 0.75                               # 기본 빠르기 (속도 x1 = 예전 빠르기의 이만큼). 속도 버튼 배율을 곱한다
 ACTION_PAUSE = 0.35                        # 행동 하나가 끝나고 다음 행동까지 쉬는 틈
 SCORCH_DELAY = 0.45                        # 불: 첫 피해 뒤 화상 피해까지 (잠깐 쉬었다가 타는 소리와 함께)
@@ -113,6 +116,7 @@ skill = 'basic'                            # 'attack' 모드에서 쓸 것: 'bas
 popups = []                                # [글씨, x, y, 남은 시간, 색]
 gap = 0.0                                  # 행동 사이 쉬는 틈 남은 시간 (끝나면 다음 행동)
 scorch_fx = {}                             # 화상 피해를 막 받은 유닛 → 불꽃이 일렁일 남은 시간
+collected = set()                          # 잉크를 이미 받은 적 (턴 끝 화상·독과 핵 붕괴가 겹쳐도 한 번만)
 splashes = []                              # 누른 자리에 튄 물감
 action_buttons = {}
 skill_buttons = []
@@ -276,6 +280,7 @@ def init():
     anim, queue, mode, skill, popups = None, [], None, 'basic', []
     gap = 0.0
     scorch_fx.clear()
+    collected.clear()
     splashes.clear()
     action_buttons = {k: Button(0, ACTION_Y, f'button_{k}.png', f'button_{k}_hover.png',
                                 (lambda k=k: choose(k)), i * 0.3, 'world') for i, k in enumerate(ACTIONS)}
@@ -566,16 +571,32 @@ def next_action():
 
 
 def end_round():
-    """턴 끝: 화상 피해를 보여 주고, 그걸로 끝났는지 본다."""
-    battle_state.end_round()
-    for f, dmg in battle_state.end_burns:
-        v = view_of(f)
-        v['shake'] = HIT_FLASH
-        popups.append([f'-{dmg} 화상', v['x'], v['y'] + 110, 1.2, STATUS_COLORS['burn']])
+    """턴 끝: 화상·독 피해와 풀 회복을 보여 주고, 그걸로 끝났는지 본다."""
+    b = battle_state
+    b.end_round()
+    for ticks, word, high in ((b.end_burns, '화상', 110), (b.end_poisons, '독', 80)):
+        for f, dmg in ticks:   # 화상·독 둘 다면 글씨를 위아래로
+            v = view_of(f)
+            v['shake'] = HIT_FLASH
+            popups.append([f'-{dmg} {word}', v['x'], v['y'] + high, 1.2, STATUS_COLORS['burn' if word == '화상' else 'poison']])
+    for f, dmg in b.end_burns + b.end_poisons:
         if f.side == 'enemy' and not f.alive:
-            collect(f, v)
-    if battle_state.end_burns:
+            collect(f, view_of(f))
+    for p in b.end_fallen:   # 핵이 쓰러져 함께 무너진 부위
+        pv = view_of(p)
+        popups.append(['붕괴', pv['x'], pv['y'] + 140, 1.2, SOFT])
+        collect(p, pv)
+    if b.end_sunk:
+        sound.sfx('sink')
+    for f, n in b.end_grows:   # 풀: 턴 끝마다 자기 회복
+        v = view_of(f)
+        popups.append([f'+{n} 풀', v['x'], v['y'] + 140, 1.2, GROW_COLOR])
+    if b.end_burns:
         sound.sfx('burn')
+    if b.end_poisons:
+        sound.sfx('poison')
+    if b.end_grows:
+        sound.sfx('grow')
     res = battle_state.result()
     if res and not result:
         finish_battle(res)
@@ -690,11 +711,11 @@ def show_hit(a, r, chain=False):
         popups.append(['도발로 끌림', tv['x'], tv['y'] + 170, 1.0, TAUNT_COLOR])
     if r.get('bound'):
         popups.append(['묶임', tv['x'], tv['y'] + 170, 1.2, BIND_COLOR])
+    shown = [s for s in r.get('statuses', []) if s != 'bind']
     for s in r.get('statuses', []):
-        sound.sfx(s)                      # 'bind' / 'burn' / 'weak' / 'freeze'
-        if s != 'bind':
-            popups.append([battle.STATUS_NAMES[s], tv['x'], tv['y'] + (200 if s == 'burn' else 230), 1.2,
-                           STATUS_COLORS[s]])
+        sound.sfx(s)                      # 'bind' / 'burn' / 'weak' / 'freeze' / 'slow' / 'poison'
+    for i, s in enumerate(shown):         # 여럿이면 위로 쌓는다 (물: 약화 + 느려짐)
+        popups.append([battle.STATUS_NAMES[s], tv['x'], tv['y'] + 200 + 30 * i, 1.2, STATUS_COLORS[s]])
     blocked = r['target'].defending or battle_state.taunting(r['target'])
     sound.sfx('guard' if blocked else 'crit' if r['mul'] > 1 else 'hit')
     if chain:
@@ -747,7 +768,10 @@ def ink_text(ink, sign=''):
 
 
 def collect(enemy, tv):
-    """쓰러진 몬스터가 떨어뜨린 잉크를 바로 받고 저장한다."""
+    """쓰러진 몬스터가 떨어뜨린 잉크를 바로 받고 저장한다 (한 몬스터에 한 번만)."""
+    if enemy in collected:
+        return
+    collected.add(enemy)
     got = stages.add_ink(save_data.current, enemy.ref.get('drop', {}))
     for c, n in got.items():   # 받은 잉크는 이번 전투 지원 치료에도 바로 쓸 수 있다
         battle_state.ink[c] = battle_state.ink.get(c, 0) + n
@@ -916,11 +940,13 @@ def status_box(v):
 
 
 def body_tint(f, st):
-    """상태 이상으로 물든 몸 색: 화상 주황빛, 얼림 푸르스름 (없으면 None)."""
+    """상태 이상으로 물든 몸 색: 화상 주황빛, 얼림 푸르스름, 독 보랏빛 (없으면 None)."""
     if 'burn' in st or f in scorch_fx:
         return burn_tint(f)
     if 'freeze' in st:
         return ICE_TINT
+    if 'poison' in st:
+        return POISON_TINT
     return None
 
 
@@ -1017,8 +1043,8 @@ def draw_labels(v):
             for s in f.statuses(battle_state.round):
                 if s in DRAWN_STATUSES and status_box(v):   # 묶임·화상은 그림으로 (draw_fighter)
                     continue
-                words.append(f'{battle.STATUS_NAMES[s]} {len(f.burn)}' if s == 'burn' and len(f.burn) > 1
-                             else battle.STATUS_NAMES[s])
+                stack = len(getattr(f, s)) if s in ('burn', 'poison') else 0   # 겹쳐 걸린 수
+                words.append(f'{battle.STATUS_NAMES[s]} {stack}' if stack > 1 else battle.STATUS_NAMES[s])
                 col = col or STATUS_COLORS[s]
             for sk in f.skills:   # 다시 쓸 때까지 기다리는 스킬
                 wait = battle_state.cooldown(f, sk) if f.side == 'ally' else 0
