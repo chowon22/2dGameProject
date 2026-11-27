@@ -108,6 +108,12 @@ def draw_mark(unit, x, y, size=24, alpha=1.0):
         _draw(image('common', f'mark_{role}.png'), x, y, alpha, size, size)
 
 
+def draw_element(element, x, y, size=28, alpha=1.0):
+    """원소 마크(불꽃·잎·물방울·번개·눈 결정·독 거품, tools/gen_element_marks.py)를 (x, y) 가운데에 size 크기로."""
+    if element:
+        _draw(image('common', f'elem_{element}.png'), x, y, alpha, size, size)
+
+
 def draw_empty(x, y, alpha=1.0):
     _draw(image('draw', 'card_empty.png'), x, y, alpha)
 

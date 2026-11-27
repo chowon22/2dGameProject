@@ -74,6 +74,7 @@ SHARE_TIME = 0.7                           # 생명 나눔 연출 시간
 CHARGE_TIME = 0.8                          # 힘 모으기 연출 시간
 WARN = (226, 120, 40)                      # 힘 모으기 예고 글씨 색
 STATUS_COLORS = {'bind': (80, 150, 80), 'burn': (214, 96, 60), 'weak': (110, 120, 200), 'freeze': (70, 160, 215)}
+ELEM_MARK = 30                             # 체력바 옆 원소 마크 크기
 ZAP_COLOR = (225, 180, 30)                 # 번개 두 번째 징 글씨
 ICE_TINT = (165, 215, 255)                 # 언 몸: 푸르스름하게
 LUNGE = 0.42                               # 상대 쪽으로 다가가는 정도
@@ -921,11 +922,12 @@ def draw_fighter(v):
         unit_cards.draw_mark(f.role, x - HP_BAR_W / 2 - 18, y - 18, 30)
     if f.alive:
         draw_hp_bar(x, y - 18, f.hp / f.max_hp)
-        elem = stats.ELEMENT_NAMES.get(f.element) if f.element else ''
+        right = x + HP_BAR_W / 2 + 8            # 체력바 오른쪽: 원소 마크, 그 옆에 잠김
+        if f.element:
+            unit_cards.draw_element(f.element, right + ELEM_MARK / 2, y - 18, ELEM_MARK)
+            right += ELEM_MARK + 4
         if f.locked:
-            elem += ' | 잠김'
-        if elem:
-            text.draw(elem, x + HP_BAR_W / 2 + 8, y - 18, 18, INK, 'l')
+            text.draw('잠김', right, y - 18, 18, INK, 'l')
 
 
 def draw_labels(v):
