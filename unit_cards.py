@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image as PILImage
 
 import frames
+import painter
 import save_data
 import stat_view
 import unit_art
@@ -20,7 +21,7 @@ from live_image import LiveImage
 INK = (86, 68, 106)
 CARD_W, CARD_H = 112, 92
 THUMB_W, THUMB_H = 84, 42       # 카드 안 그림 칸 (아래 이름 칸 위)
-NAMES = {'black': '검정', 'red': '빨강', 'green': '초록', 'blue': '파랑'}
+NAMES = painter.NAMES
 DEL_DX, DEL_DY, DEL_R = 48, 38, 16   # 지우기 × 자리 (카드 가운데에서), 누르는 반지름
 
 _thumbs = {}                    # (슬롯, 유닛 id, 크기) → 썸네일 (없으면 None)

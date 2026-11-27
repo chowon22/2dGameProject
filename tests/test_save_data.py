@@ -73,6 +73,25 @@ class SaveDataTest(unittest.TestCase):
         self.assertIn('ink', data)
         self.assertNotIn('unknown', data)
 
+    def test_old_save_gets_mixed_inks(self):
+        with open(os.path.join(self.dir, 'slot_1.json'), 'w', encoding='utf-8') as f:
+            json.dump({'ink': {'black': 5, 'red': 3, 'green': 0, 'blue': 1}}, f)
+        ink = save_data.load(1, self.dir)['ink']
+        self.assertEqual(ink['red'], 3)
+        self.assertEqual((ink['yellow'], ink['cyan'], ink['magenta']), (0, 0, 0))
+
+    def test_mix_ink(self):
+        data = save_data.blank(1)
+        data['ink'].update(red=10, green=4)
+        self.assertEqual(save_data.max_mix(data, 'yellow'), 4)
+        self.assertFalse(save_data.mix_ink(data, 'yellow', 5))      # 초록이 모자라다
+        self.assertTrue(save_data.mix_ink(data, 'yellow', 3))       # 1 + 1 -> 1
+        self.assertEqual((data['ink']['red'], data['ink']['green'], data['ink']['yellow']), (7, 1, 3))
+        self.assertEqual(save_data.max_mix(data, 'magenta'), 0)     # 파랑이 없다
+        self.assertFalse(save_data.mix_ink(data, 'magenta', 0))
+        self.assertTrue(save_data.mix_ink(data, 'yellow', 1, made=2))   # 미니게임을 잘하면 더 많이
+        self.assertEqual((data['ink']['red'], data['ink']['green'], data['ink']['yellow']), (6, 0, 5))
+
     def test_intro_seen(self):
         """새 게임은 도입 이야기를 아직 안 봤고, 본 것으로 적으면 다시 불러와도 남는다."""
         data = save_data.new_game(1, self.dir, now=0.0)

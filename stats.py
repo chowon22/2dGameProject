@@ -3,15 +3,21 @@
 - 검정 잉크 1 = 능력치 1%: 체력·공격력·버프량 = 역할의 100% 능력치 x (검정 잉크 / 100).
   검정 1 이면 1%, 100 이면 100%(STANDARD 그대로), 200 이면 200%. 역할마다 100% 능력치가 다르다
   (탱커는 체력, 근딜·원딜은 공격력, 서포터는 버프량이 높다)
-- 색을 칠하면 원소가 생긴다: 가장 많이 칠한 색 (빨강 불, 초록 풀, 파랑 물). 많이 칠할수록 상성이 세게 먹힌다
+- 색을 칠하면 원소가 생긴다: 가장 많이 칠한 색 (빨강 불, 초록 풀, 파랑 물, 노랑 번개, 청록 얼음, 자홍 독).
+  많이 칠할수록 상성이 세게 먹힌다
 - 체형: 작은 체형은 날렵하게(공격 조금 ↑, 체력 ↓), 큰 체형은 튼튼하게(체력 ↑, 공격 조금 ↓)
 - 스피드: 역할마다 정해진 값 + 체형 (작은 체형 빠르게, 큰 체형 느리게). 같은 단계 행동은 빠른 유닛이 먼저
 - 전투력(power) = 한눈에 비교하는 값 (체력 + 공격력·버프량 가중 합)
 수치는 PRD 미정 사항이라 여기 상수로 모아 두고 나중에 맞춘다.
 """
-ELEMENT_OF = {'red': 'fire', 'green': 'grass', 'blue': 'water'}
-ELEMENT_NAMES = {'fire': '불', 'grass': '풀', 'water': '물', None: '없음'}
-BEATS = {'fire': 'grass', 'grass': 'water', 'water': 'fire'}   # 불 > 풀 > 물 > 불
+ELEMENT_OF = {'red': 'fire', 'green': 'grass', 'blue': 'water',
+              'yellow': 'lightning', 'cyan': 'ice', 'magenta': 'poison'}   # 섞은 잉크는 조합 원소 (PRD 5장)
+ELEMENT_NAMES = {'fire': '불', 'grass': '풀', 'water': '물', 'lightning': '번개', 'ice': '얼음', 'poison': '독',
+                 None: '없음'}
+BEATS = {   # 원소 → 이기는 원소들. 불 > 풀 > 물 > 불, 번개 > 얼음 > 독 > 번개, 조합 원소는 기본 원소 하나씩도 이긴다
+    'fire': {'grass'}, 'grass': {'water'}, 'water': {'fire'},
+    'lightning': {'water', 'ice'}, 'ice': {'fire', 'poison'}, 'poison': {'grass', 'lightning'},
+}
 
 STANDARD = {   # 역할마다 100% 능력치 (체력, 공격력, 버프량) = 검정 잉크 100 을 썼을 때
     'tank': (80, 8, 0), 'melee': (48, 18, 0), 'ranged': (40, 12, 0), 'support': (44, 6, 8),
@@ -55,9 +61,9 @@ def element_mul(attacker, defender):
     """상성 배율: 이기는 원소면 1.25 ~ 1.5, 지는 원소면 0.8 ~ 0.7 (칠한 만큼 세게), 아니면 1."""
     a, d = attacker.get('element'), defender.get('element')
     s = attacker.get('strength', 0.5)
-    if a and BEATS.get(a) == d:
+    if a and d in BEATS.get(a, ()):
         return 1.25 + 0.25 * s
-    if d and BEATS.get(d) == a:
+    if d and a in BEATS.get(d, ()):
         return 0.8 - 0.1 * s
     return 1.0
 

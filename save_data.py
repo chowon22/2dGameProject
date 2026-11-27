@@ -19,6 +19,8 @@ import os
 import shutil
 import time
 
+import painter
+
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'saves')
 SLOTS = 3
 VERSION = 1
@@ -49,7 +51,7 @@ def blank(slot, now=None):
         'play_time': 0.0,     # 초
         'stage': 0,           # 여정 진행 (0 = 아직 첫 필드 전)
         'intro_seen': False,  # 도입 이야기(컷씬)를 봤는가 — 보기 전이면 준비 화면 전에 보여 준다
-        'ink': {'black': START_INK, 'red': 0, 'green': 0, 'blue': 0},
+        'ink': {c: START_INK if c == 'black' else 0 for c in painter.COLORS},
         'units': [],          # 그린 유닛 (프리셋): {'id', 'frame', 'body', 'counts', 'ink', ('name')} — 그림은 unit_path·gear_path
         'party': [None] * PARTY_MAX,  # 내 유닛: 필드 자리마다 놓은 프리셋 id (빈 자리 None, 같은 id 여러 번 가능)
         'party_hp': [1.0] * PARTY_MAX,  # 자리마다 남은 체력 비율 (1 가득 ~ 0 쓰러짐). 전투가 끝나도 이어지고 치료해야 찬다
@@ -74,6 +76,8 @@ def load(slot, folder=None):
         return None
     full = blank(slot, data.get('created_at'))
     full.update({k: v for k, v in data.items() if k in full})
+    if isinstance(data.get('ink'), dict):   # 예전 세이브: 나중에 생긴 잉크(섞은 잉크)는 0
+        full['ink'] = {**{c: 0 for c in painter.COLORS}, **data['ink']}
     full['slot'] = slot
     full['party'] = normalize_party(full['party'], full['units'])
     hp = full.get('party_hp') if isinstance(full.get('party_hp'), list) else []
@@ -378,3 +382,19 @@ def format_saved_at(t):
 
 def stage_name(stage):
     return '여정을 떠나기 전' if stage == 0 else f'여정 {stage}단계'
+
+def max_mix(data, color):
+    """섞은 잉크 color 를 지금 만들 수 있는 최대 양 (재료 두 잉크의 남은 양 중 적은 쪽)."""
+    left = ink_left(data)
+    return max(0, min(left.get(c, 0) for c in painter.MIXES[color]))
+
+
+def mix_ink(data, color, n, made=None):
+    """재료 두 잉크를 n 씩 써서 섞은 잉크 color 를 made 만든다 (기본 n: 1 + 1 -> 1.
+    잉크 섞기 미니게임을 잘하면 더, 못하면 덜). 모자라면 False."""
+    if n <= 0 or n > max_mix(data, color):
+        return False
+    for c in painter.MIXES[color]:
+        data['ink'][c] -= n
+    data['ink'][color] = data['ink'].get(color, 0) + (n if made is None else max(0, made))
+    return True

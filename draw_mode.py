@@ -18,12 +18,12 @@
 
 종이 밖을 누르면 물감이 톡 튄다 (들어올 때도 누른 자리에서). 종이 위는 그린 선과 헷갈리지 않게 튀지 않는다.
 
-키: 1~4 잉크, E 지우개, Ctrl+Z 되돌리기, ESC 닫기
+키: 1~7 잉크, E 지우개, Ctrl+Z 되돌리기, ESC 닫기
 """
 import numpy as np
 from pico2d import (clear_canvas, update_canvas,
                     SDL_QUIT, SDL_KEYDOWN, SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT,
-                    SDLK_ESCAPE, SDLK_1, SDLK_4, SDLK_e, SDLK_z)
+                    SDLK_ESCAPE, SDLK_1, SDLK_e, SDLK_z)
 from sdl2 import SDL_GetModState, KMOD_CTRL, SDL_MOUSEWHEEL
 
 import frames
@@ -68,7 +68,7 @@ STAT_X = 856                    # 능력치 막대 줄 왼쪽
 NAME_Y = 216                    # 이름 칸 y
 TOOLS = painter.COLORS + (painter.ERASER,)
 OUTSIDE = (196, 184, 210, 120)  # 칠할 수 없는 자리를 덮는 옅은 보라
-NAMES = {'black': '검정', 'red': '빨강', 'green': '초록', 'blue': '파랑'}
+NAMES = painter.NAMES
 
 
 class Sheet:
@@ -418,7 +418,7 @@ def handle_events():
             if event.key == SDLK_ESCAPE:
                 close()
                 return
-            if SDLK_1 <= event.key <= SDLK_4:
+            if SDLK_1 <= event.key < SDLK_1 + len(painter.COLORS):
                 pick_tool(painter.COLORS[event.key - SDLK_1])
             elif event.key == SDLK_e:
                 pick_tool(painter.ERASER)

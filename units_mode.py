@@ -49,7 +49,7 @@ INK = prepare_mode.INK
 SOFT = (150, 128, 170)
 TOAST_TIME = 1.8
 FADE_IN = 0.18
-NAMES = {'black': '검정', 'red': '빨강', 'green': '초록', 'blue': '파랑'}
+NAMES = painter.NAMES
 
 # 필드 미리보기 (image/draw/field.png 780x240)
 FIELD_X, FIELD_Y = 590, 572
@@ -66,7 +66,8 @@ HEAL_Y = (546, 474)                       # 치료하기 / 전체 치료하기 �
 NAME_X, NAME_Y = 1010, 250                # 고른 자리 이름 칸 (이름 글씨 왼쪽)
 DOUBLE_CLICK = 0.4                        # 이 시간(초) 안에 같은 유닛을 두 번 누르면 자리에서 뺀다
 
-INK_X, INK_TOP = 1010, 668
+INK_X, INK_TOP = 990, 668
+INK_COL = 134                             # 잉크 두 줄: 왼쪽 기본 네 가지, 오른쪽 섞은 세 가지
 LIST_Y = 404
 ROW_X = 220
 GAP = 124
@@ -559,15 +560,16 @@ def draw_ink():
     have = data()['ink']
     text.draw('남은 잉크', INK_X, INK_TOP + 2, 22, SOFT)
     for i, c in enumerate(painter.COLORS):
-        y = INK_TOP - 36 - 34 * i
+        col, row = divmod(i, len(painter.BASE_COLORS))
+        x, y = INK_X + INK_COL * col, INK_TOP - 36 - 34 * row
         icon = ink_icons[c]
         if have.get(c, 0) <= 0:
             icon.opacify(0.35)
-        icon.draw(INK_X + 14, y, 26, 30)
+        icon.draw(x + 14, y, 26, 30)
         icon.opacify(1)
-        text.draw(str(left.get(c, 0)), INK_X + 36, y - 2, 26, INK)
+        text.draw(str(left.get(c, 0)), x + 32, y - 2, 24, INK)
         if left.get(c, 0) != have.get(c, 0):   # 놓은 유닛에 쓰인 만큼
-            text.draw(f'(-{have.get(c, 0) - left.get(c, 0)})', INK_X + 104, y - 3, 20, SOFT)
+            text.draw(f'(-{have.get(c, 0) - left.get(c, 0)})', x + 80, y - 3, 16, SOFT)
 
 
 def draw_presets():

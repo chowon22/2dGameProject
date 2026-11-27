@@ -193,7 +193,7 @@ class FramesTest(unittest.TestCase):
             self.assertTrue(area[frames.part_mask(fid) > 0].all(), fid)   # 틀 전체가 칠할 자리
             q = Paper(*p.labels.shape[::-1], area)
             q.load_rgba(np.full((*p.labels.shape, 4), 255, np.uint8))   # 불러온 그림도 틀 밖은 버린다
-            self.assertEqual(q.count('black') + q.count('red') + q.count('green') + q.count('blue'), int(area.sum()))
+            self.assertEqual(sum(q.count(c) for c in painter.COLORS), int(area.sum()))
             for i in range(len(frames.get(fid)['gear'])):
                 g = frames.paint_area(fid, i, 'large')
                 self.assertEqual(g.shape, frames.get(fid, 'large')['gear'][i]['size'][::-1])
