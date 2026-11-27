@@ -309,15 +309,14 @@ def sfx_all(only=None):
                              for i, n in enumerate(('E5', 'C5', 'A4', 'E4'))],
                            np.concatenate([np.zeros(int(0.3 * sr)), pad([midi('A3'), midi('C4'), midi('E4')], 1.9, sr, 0.45)])), sr, 1.5, 0.3)
     # ---- 잉크 섞기: 그릇 속 물감을 젓는 소리. 액체 소리는 아주 작은 거품이 잔뜩 터지는 소리라서
-    #      (거품 하나 = 음이 살짝 올라가며 금방 사라지는 사인, 작을수록 높고 작다) 거품 구름 + 낮게 출렁이는 물결.
+    #      (거품 하나 = 음이 살짝 올라가며 금방 사라지는 사인, 작을수록 높고 작다) 거품 구름만 (낮은 물결은 뺐다).
     #      한 번 휘젓는 길이 0.5초, 세 가지를 번갈아 튼다
     for i in range(3):
         reseed(f'stir_{i}')
         d = 0.5
         tt = t(d)
-        swell = np.sin(np.pi * np.clip(tt / d, 0, 1)) ** 1.5                    # 휘저을 때 커졌다 잦아든다
-        slosh = filt(noise(d, sr), sr, 60, 420, soft=2.0) * swell * (1 + 0.4 * np.sin(2 * np.pi * rng.uniform(3, 5) * tt))
-        out = slosh * 0.55
+        noise(d, sr), rng.uniform(3, 5)   # 낮은 물결은 뺐다 (쓰던 잡음 씨앗만 넘겨 거품은 그대로)
+        out = np.zeros(len(tt))
         n = int(rng.integers(34, 46))
         for _ in range(n):
             # 출렁임이 클 때 거품이 많이 생긴다
