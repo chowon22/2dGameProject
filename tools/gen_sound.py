@@ -300,6 +300,24 @@ def sfx_all(only=None):
     reseed('splash')
     spl = filt(noise(0.35, sr), sr, 700, 6000) * np.exp(-t(0.35) / 0.08) * 0.5
     S['splash'] = mix(spl, S['drop'] * 0.8)
+    # 번개 징징: 지지직거리는 높은 윙 소리 두 번 (두 번째는 조금 작고 낮게)
+    reseed('zap')
+    def jing(dur, f0, vol):
+        zt = t(dur)
+        buzz = np.sign(np.sin(2 * np.pi * np.cumsum(np.interp(zt, [0, dur], [f0, f0 * 0.7])) / sr))   # 네모파 윙
+        crackle = filt(noise(dur, sr), sr, 2500, 10000) * (rng.random(len(zt)) < 0.08)
+        return filt(buzz * 0.5 + crackle * 1.2, sr, 300, 7000) * np.exp(-zt / (dur * 0.4)) * np.minimum(1, zt / 0.003) * vol
+    S['zap'] = mix(jing(0.16, 1400, 1.0), np.concatenate([np.zeros(int(0.17 * sr)), jing(0.14, 1150, 0.7)]))
+    # 얼림: 얼음이 쩡 하고 맺히는 소리 (높은 종 여럿 + 사각 결정 소리)
+    reseed('freeze')
+    frost = filt(noise(0.35, sr), sr, 5000, 12000) * np.exp(-t(0.35) / 0.08) * 0.25
+    S['freeze'] = reverb(mix(frost, *[np.concatenate([np.zeros(int(i * 0.035 * sr)), bell(midi(n), 0.7, sr, 0.45)])
+                                     for i, n in enumerate(('E7', 'B6', 'G#7'))]), sr, 0.9, 0.3)
+    # 얼음 깸: 짧게 쩍 금 가는 소리
+    reseed('thaw')
+    S['thaw'] = mix(*[np.concatenate([np.zeros(int(rng.uniform(0, 0.08) * sr)),
+                                      filt(noise(0.03, sr), sr, 2500, 11000) * np.exp(-t(0.03) / 0.006) * rng.uniform(0.4, 1)])
+                      for _ in range(6)], bell(midi('C7'), 0.25, sr, 0.2))
     reseed('win')
     S['win'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.12 * sr)), music_box(midi(n), 1.6, sr, 0.8)])
                             for i, n in enumerate(('C5', 'E5', 'G5', 'C6', 'E6'))],
@@ -345,7 +363,7 @@ LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
     'stir_0': 0.5, 'stir_1': 0.5, 'stir_2': 0.5,
-    'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'win': 0.8, 'lose': 0.7,
+    'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'zap': 0.5, 'freeze': 0.5, 'thaw': 0.45, 'win': 0.8, 'lose': 0.7,
 }
 
 
