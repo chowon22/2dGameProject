@@ -73,7 +73,9 @@ PLAN_WORDS = {'move': '이동', 'defend': '수비', 'attack': '공격', 'skill':
 SHARE_TIME = 0.7                           # 생명 나눔 연출 시간
 CHARGE_TIME = 0.8                          # 힘 모으기 연출 시간
 WARN = (226, 120, 40)                      # 힘 모으기 예고 글씨 색
-STATUS_COLORS = {'bind': (80, 150, 80), 'burn': (214, 96, 60), 'weak': (110, 120, 200)}
+STATUS_COLORS = {'bind': (80, 150, 80), 'burn': (214, 96, 60), 'weak': (110, 120, 200), 'freeze': (70, 160, 215)}
+ZAP_COLOR = (225, 180, 30)                 # 번개 두 번째 징 글씨
+ICE_TINT = (165, 215, 255)                 # 언 몸: 푸르스름하게
 LUNGE = 0.42                               # 상대 쪽으로 다가가는 정도
 FADE_IN = 0.3
 DRAWN_STATUSES = ('bind', 'burn')         # 글씨 대신 몸에 겹쳐 그리는 상태 이상 (image/status, tools/gen_status.py)
@@ -517,11 +519,19 @@ def next_action():
         planned = queue.pop(0)
         a, why = battle_state.prepare(planned)
         if a:
+            if a.get('thawed'):   # 얼음을 깨고 움직인다
+                v = view_of(a['actor'])
+                popups.append(['얼음 깸', v['x'], v['y'] + 140, 1.0, STATUS_COLORS['freeze']])
+                sound.sfx('thaw')
             start(a)
             return
         if why:
             v = view_of(planned['actor'])
-            popups.append([why, v['x'], v['y'] + 140, 1.0, SOFT])
+            frozen = why == battle.STATUS_NAMES['freeze']   # 못 깨서 이번 행동을 못 한다
+            popups.append([why, v['x'], v['y'] + 140, 1.0, STATUS_COLORS['freeze'] if frozen else SOFT])
+            if frozen:
+                v['shake'] = HIT_FLASH
+                sound.sfx('freeze')
     end_round()
 
 
@@ -624,28 +634,41 @@ def apply_hit():
         sound.sfx('support')
         return
     show_hit(a, r)
+    if r.get('chain'):   # 번개 두 번째 징 (옆 칸 적, 없으면 같은 대상)
+        show_hit(a, r['chain'], chain=True)
 
 
-def show_hit(a, r):
-    """맞은 유닛을 흔들고 피해·상성·묶임 글씨를 띄운다. 몬스터·부위를 쓰러뜨렸으면 잉크를 받는다."""
+def show_hit(a, r, chain=False):
+    """맞은 유닛을 흔들고 피해·상성·묶임 글씨를 띄운다. 몬스터·부위를 쓰러뜨렸으면 잉크를 받는다.
+    chain: 번개 두 번째 징 (피해 글씨를 아래에 '징' 과 함께, 상성 글씨는 첫 번째 것만)."""
     tv = view_of(r['target'])
     tv['shake'] = HIT_FLASH
-    popups.append([f'-{r["dmg"]}', tv['x'], tv['y'] + 110, 1.0, (210, 70, 80)])
+    if chain:
+        popups.append([f'-{r["dmg"]} 징', tv['x'], tv['y'] + 80, 1.1, ZAP_COLOR])
+    else:
+        popups.append([f'-{r["dmg"]}', tv['x'], tv['y'] + 110, 1.0, (210, 70, 80)])
+    if a['actor'].side == 'ally' and a['actor'].element == 'lightning':
+        sound.sfx('zap')                  # 징징 (두 번 울리는 소리 하나)
+    if r.get('scorch'):   # 불: 바로 이어서 화상 피해
+        popups.append([f'-{r["scorch"]} 화상', tv['x'], tv['y'] + 80, 1.2, STATUS_COLORS['burn']])
+        sound.sfx('burn')
     if r.get('drained'):   # 흡혈: 친 유닛 머리 위에 회복
         av = view_of(a['actor'])
         popups.append([f'+{r["drained"]}  흡혈', av['x'], av['y'] + 120, 1.2, (70, 150, 100)])
-    if a['act'].get('lured'):
+    if a['act'].get('lured') and not chain:
         popups.append(['도발로 끌림', tv['x'], tv['y'] + 170, 1.0, TAUNT_COLOR])
     if r.get('bound'):
         popups.append(['묶임', tv['x'], tv['y'] + 170, 1.2, BIND_COLOR])
     for s in r.get('statuses', []):
-        sound.sfx(s)                      # 'bind' / 'burn' / 'weak'
+        sound.sfx(s)                      # 'bind' / 'burn' / 'weak' / 'freeze'
         if s != 'bind':
             popups.append([battle.STATUS_NAMES[s], tv['x'], tv['y'] + (200 if s == 'burn' else 230), 1.2,
                            STATUS_COLORS[s]])
     blocked = r['target'].defending or battle_state.taunting(r['target'])
     sound.sfx('guard' if blocked else 'crit' if r['mul'] > 1 else 'hit')
-    if blocked:
+    if chain:
+        pass
+    elif blocked:
         popups.append(['방어', tv['x'], tv['y'] + 140, 1.0, GUARD])
     elif r['mul'] > 1:
         popups.append(['상성 유리', tv['x'], tv['y'] + 140, 1.0, (220, 140, 40)])
@@ -826,6 +849,15 @@ def status_box(v):
     return x, y, h * 0.8, h
 
 
+def body_tint(f, st):
+    """상태 이상으로 물든 몸 색: 화상 주황빛, 얼림 푸르스름 (없으면 None)."""
+    if 'burn' in st:
+        return burn_tint(f)
+    if 'freeze' in st:
+        return ICE_TINT
+    return None
+
+
 def burn_tint(f):
     """화상 입은 몸: 주황빛으로 물들었다 옅어졌다 (달아오른다)."""
     k = 0.5 + 0.5 * math.sin(t * 6 + f.slot)
@@ -864,14 +896,14 @@ def draw_fighter(v):
         pass
     elif 'rig' in v:
         if v['rig']:
-            tint = burn_tint(f) if 'burn' in st else None
+            tint = body_tint(f, st)
             if anim and anim['actor'] is f and anim['kind'] in ('attack', 'shoot'):
                 v['rig'].draw(x, y, anim['kind'], anim['t'] / anim['dur'], a, tint)
             else:
                 v['rig'].draw(x, y, 'idle', t * 2 + f.slot, a, tint)
     else:
         img, k = v['img'], v['k']
-        tint = burn_tint(f) if 'burn' in st else None
+        tint = body_tint(f, st)
         if tint:
             SDL_SetTextureColorMod(img.texture, *tint)
         img.opacify(a)
@@ -1092,7 +1124,8 @@ def draw_boss():
     for v in parts:
         a = opacity(v)
         if a > 0:
-            draw_part(v, a)
+            f = v['f']
+            draw_part(v, a, None, body_tint(f, f.statuses(battle_state.round)) if f.alive else None)
         if v is picked:   # 가리키는 부위: 노란 빛 테두리가 두근두근 (앞 부위에 가려지는 곳은 가려진다)
             draw_part(v, glow, v['glow'], None if valid_pick(actor, v) else NO_HIT_TINT)
 
