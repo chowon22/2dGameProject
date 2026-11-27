@@ -41,6 +41,7 @@ import title_mode
 import unit_cards
 import unit_rig
 from assets import exists, image, mask, mask_hit
+from sdl2 import SDL_SetTextureColorMod
 from ui_button import Button
 
 W, H = 1280, 720
@@ -74,6 +75,7 @@ LUNGE = 0.42                               # 상대 쪽으로 다가가는 정�
 FADE_IN = 0.3
 DRAWN_STATUSES = ('bind', 'burn')         # 글씨 대신 몸에 겹쳐 그리는 상태 이상 (image/status, tools/gen_status.py)
 BURN_FRAMES, BURN_FPS = 4, 8               # 화상 불꽃 그림 수, 1초에 넘기는 수
+NO_HIT_TINT = (255, 90, 90)                # 못 치는 부위 빛: 노란 빛(255, 206, 84) x 이 색 → 빨강
 SPOT_MID = {False: 52, True: 50}           # spot.png / spot_on.png 그림의 실제 가운데 x (도화지 104px)
 MASK_GROW = 6                              # 부위 누르는 곳을 그림보다 넓힌 픽셀 (assets.mask grow)
 HURT_MIN = stats.HURT_MIN                  # 쓰러질 때 여기서부터 사라진다
@@ -106,7 +108,7 @@ result = None                              # None / 'win' / 'lose'
 reward = {}                                # 첫 클리어 보너스
 gained = {}                                # 이번 전투에서 쓰러뜨려 받은 잉크
 hover = None
-hover_boss = False                         # 마우스가 보스 그림 위에 있다 (잠긴 핵 포함)
+hover_boss = None                          # 마우스가 올라간 보스 부위 (잠긴 핵 포함, 없으면 None)
 t = 0.0
 bg = {}
 
@@ -265,7 +267,7 @@ def init():
                       'settings': Button(95, 52, 'button_settings.png', 'button_settings_hover.png', open_settings,
                                          1.2, 'common')}
     end_button = Button(W / 2, 300, 'button_return.png', 'button_return_hover.png', leave, 0.0, 'world')
-    result, reward, hover, hover_slot, hover_boss = None, {}, None, None, False
+    result, reward, hover, hover_slot, hover_boss = None, {}, None, None, None
     gained = {}
     t = 0.0
     title_mode.move_mouse(title_mode.mouse)
@@ -410,7 +412,7 @@ def picked_part():
     f = battle_state.planner() if planning() else None
     if not f or mode != 'attack':
         return None
-    return hover if hover and 'part' in hover and hover['f'].alive else None
+    return hover_boss if hover_boss and hover_boss['f'].alive else None   # 잠긴 핵도 (못 치는 부위는 빨갛게)
 
 
 def move_spots(f):
@@ -460,6 +462,8 @@ def click(mx, my):
             pick_skill('basic')
         return
     v = view_at(mx, my)
+    if not v and mode == 'attack' and hover_boss:   # 잠긴 핵을 눌렀다: 공격 고르기는 그대로 (빨간 빛이 이미 알려 준다)
+        return
     if not v:
         if mode:
             cancel()
@@ -664,7 +668,7 @@ def handle_events():
             for b in visible_buttons() + [end_button]:
                 b.mouse_move(mx, my)
             hover = view_at(mx, my)
-            hover_boss = on_boss(mx, my)
+            hover_boss = part_under(mx, my)
             f = battle_state.planner() if planning() else None
             hover_slot = slot_at(f, mx, my) if f and mode == 'move' else None
         elif event.type == SDL_MOUSEBUTTONDOWN and t > FADE_IN:
@@ -949,13 +953,17 @@ def part_frame(v):
     return cx, cy, a, part_scale(v)
 
 
-def draw_part(v, alpha, img=None):
+def draw_part(v, alpha, img=None, tint=None):
     """부위 보스의 한 부위: 도화지 가운데를 BOSS_AT 에 두고, 어깨(pivot)를 축으로 돌려 그린다.
     img 를 주면 그 그림(빛 테두리)을 부위와 똑같은 자리·각도로 그린다."""
     img = img or v['layer']
     cx, cy, a, k = part_frame(v)
     img.opacify(alpha)
+    if tint:   # 노란 빛 테두리에 색을 곱해 다른 색으로 (SDL color mod)
+        SDL_SetTextureColorMod(img.texture, *tint)
     img.composite_draw(a, '', cx, cy, img.w * k, img.h * k)
+    if tint:
+        SDL_SetTextureColorMod(img.texture, 255, 255, 255)
     img.opacify(1)
 
 
@@ -1000,8 +1008,8 @@ def draw_boss():
             sx += (spot_img.w / 2 - SPOT_MID[bool(on)]) * k   # 원 그림이 도화지 가운데에서 비껴 있는 만큼 (크게 늘리면 티가 난다)
             spot_img.draw(sx, sy, spot_img.w * k, spot_img.h * k)
     glow = 0.0
-    if picked:   # 칠 수 있는 부위는 밝게, 못 치는 부위(잠김·사거리 밖)는 옅게
-        glow = (0.65 + 0.35 * math.sin(t * 7)) if valid_pick(actor, picked) else 0.45
+    if picked:   # 칠 수 있는 부위는 노랗게 두근두근, 못 치는 부위(잠김·사거리 밖)는 빨갛게
+        glow = 0.65 + 0.35 * math.sin(t * 7)
     bottom = bottom_piece(parts)
     if bottom:   # 탑 날개: 늘 지금 맨 아래 칸이 달고 있다 (그 칸 뒤에)
         draw_part(bottom, opacity(bottom), bottom['wings'])
@@ -1017,7 +1025,7 @@ def draw_boss():
         if a > 0:
             draw_part(v, a)
         if v is picked:   # 가리키는 부위: 노란 빛 테두리가 두근두근 (앞 부위에 가려지는 곳은 가려진다)
-            draw_part(v, glow, v['glow'])
+            draw_part(v, glow, v['glow'], None if valid_pick(actor, v) else NO_HIT_TINT)
 
 
 def draw_splash():
