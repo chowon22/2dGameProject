@@ -42,6 +42,7 @@ import unit_cards
 import unit_rig
 from assets import exists, image, mask, mask_hit
 from sdl2 import SDL_SetTextureColorMod
+from title_effects import InkSplash
 from ui_button import Button
 
 W, H = 1280, 720
@@ -100,6 +101,7 @@ queue = []                                 # 이번 턴 남은 행동 (battle.qu
 mode = None                                # 고르는 중: None / 'move' / 'skill' / 'attack' / 'support'
 skill = 'basic'                            # 'attack' 모드에서 쓸 것: 'basic' 이면 공격(평타), 아니면 그 스킬
 popups = []                                # [글씨, x, y, 남은 시간, 색]
+splashes = []                              # 누른 자리에 튄 물감
 action_buttons = {}
 skill_buttons = []
 bottom_buttons = {}
@@ -259,6 +261,7 @@ def init():
     allies, enemies = make_views()
     battle_state = battle.Battle(allies, enemies)
     anim, queue, mode, skill, popups = None, [], None, 'basic', []
+    splashes.clear()
     action_buttons = {k: Button(0, ACTION_Y, f'button_{k}.png', f'button_{k}_hover.png',
                                 (lambda k=k: choose(k)), i * 0.3, 'world') for i, k in enumerate(ACTIONS)}
     skill_buttons = []
@@ -696,7 +699,9 @@ def handle_events():
             hover_slot = slot_at(f, mx, my) if f and mode == 'move' else None
         elif event.type == SDL_MOUSEBUTTONDOWN and t > FADE_IN:
             if event.button == SDL_BUTTON_LEFT:
-                click(*title_mode.to_canvas(event))
+                mx, my = title_mode.to_canvas(event)
+                splashes.append(InkSplash(mx, my))
+                click(mx, my)
             elif event.button == SDL_BUTTON_RIGHT:
                 cancel()
 
@@ -707,6 +712,9 @@ def update():
     t += dt
     for b in visible_buttons() + [end_button]:
         b.update()
+    for s in splashes:
+        s.update()
+    splashes[:] = [s for s in splashes if not s.done][-12:]
     title_mode.trail.update()
     for v in views:
         v['shake'] = max(0.0, v.get('shake', 0.0) - dt)
@@ -1218,6 +1226,8 @@ def draw_scene():
         if getattr(b, 'skill', None):
             text.draw(skill_name(b.skill), b.x, b.y, 26, INK, 'c')
     draw_result()
+    for s in splashes:
+        s.draw()
     if t < FADE_IN:
         f = image('common', 'fade.png')
         f.opacify(1 - t / FADE_IN)
