@@ -14,11 +14,11 @@ ELEMENT_NAMES = {'fire': '불', 'grass': '풀', 'water': '물', None: '없음'}
 BEATS = {'fire': 'grass', 'grass': 'water', 'water': 'fire'}   # 불 > 풀 > 물 > 불
 
 STANDARD = {   # 역할마다 100% 능력치 (체력, 공격력, 버프량) = 검정 잉크 100 을 썼을 때
-    'tank': (80, 8, 0), 'melee': (48, 16, 0), 'ranged': (40, 14, 0), 'support': (44, 6, 8),
+    'tank': (80, 8, 0), 'melee': (48, 18, 0), 'ranged': (40, 12, 0), 'support': (44, 6, 8),
 }
 BASE = STANDARD               # (예전 이름)
 INK_PER_PERCENT = 1           # 검정 잉크 이만큼 = 능력치 1%
-SPEED = {'tank': 3, 'melee': 6, 'ranged': 7, 'support': 5}
+SPEED = {'tank': 3, 'melee': 5, 'ranged': 4, 'support': 6}
 BODY_SPEED = {'small': 2, 'medium': 0, 'large': -2}
 BODY_MUL = {'small': (0.85, 1.1), 'medium': (1.0, 1.0), 'large': (1.2, 0.92)}   # (체력, 공격력)
 ELEMENT_MIN_SHARE = 0.08      # 색이 칠한 픽셀의 이만큼은 넘어야 원소가 생긴다
