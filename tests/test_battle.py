@@ -48,6 +48,12 @@ class StatsTest(unittest.TestCase):
         self.assertGreater(stats.element_mul(fire, grass), 1)
         self.assertLess(stats.element_mul(fire, water), 1)
         self.assertEqual(stats.element_mul({'element': None}, grass), 1.0)
+        e = lambda el: {'element': el, 'strength': 0.5}   # 조합 원소: 번개 > 얼음 > 독 > 번개, 기본 원소도 하나씩
+        for a, d in (('lightning', 'ice'), ('ice', 'poison'), ('poison', 'lightning'), ('lightning', 'water'),
+                     ('ice', 'fire'), ('poison', 'grass')):
+            self.assertGreater(stats.element_mul(e(a), e(d)), 1, (a, d))
+            self.assertLess(stats.element_mul(e(d), e(a)), 1, (d, a))
+        self.assertEqual(stats.unit_stats({'frame': 'melee', 'counts': {'black': 100, 'cyan': 400}})['element'], 'ice')
         weak = {'element': 'fire', 'strength': 0.0}
         self.assertLess(stats.element_mul(weak, grass), stats.element_mul(fire, grass))   # 많이 칠할수록 세게
 
@@ -265,10 +271,31 @@ class BattleTest(unittest.TestCase):
         melee.hp = 5
         self.assertIn('support', b.kinds(b.allies[2]))
         self.assertNotIn('support', b.kinds(melee))
-        healed = b.support(b.allies[2], melee)
+        healed, _ = b.support(b.allies[2], melee)
         self.assertGreater(healed, 0)
         self.assertTrue(melee.boost)
         self.assertGreater(b.damage(melee, e), 2)                 # 힘을 받은 공격
+
+    def test_support_spends_ink(self):
+        allies = [battle.Fighter('ally', 0, {'hp': 100, 'atk': 1, 'role': 'melee'}, {'ink': {'black': 100, 'red': 40}}),
+                  battle.Fighter('ally', 1, {'hp': 40, 'atk': 1, 'buff': 10, 'role': 'support'}, {'ink': {'black': 50}})]
+        b = battle.Battle(allies, [battle.Fighter('enemy', 0, {'hp': 10, 'atk': 1})], random.Random(1), ink={'black': 30, 'red': 5})
+        melee, sup = b.allies
+        melee.hp = 50
+        self.assertEqual(b.support_heal(sup, melee), 23)                # 3 + 버프 10 x 2
+        self.assertEqual(b.support_cost(sup, melee), {'black': 23, 'red': 10})   # 그린 잉크 x 채운 비율 23%
+        self.assertFalse(b.plan(sup, 'support', melee))                # 빨강이 모자라 고를 수 없다
+        b.ink['red'] = 20
+        self.assertTrue(b.plan(sup, 'support', melee))
+        healed, cost = b.support(sup, melee)
+        self.assertEqual((healed, melee.hp), (23, 73))
+        self.assertEqual(b.ink, {'black': 7, 'red': 10})                # 잉크를 썼다
+        melee.hp = melee.max_hp
+        self.assertEqual(b.support_cost(sup, melee), {})                # 다친 데가 없으면 공짜 (힘만 보탠다)
+        b.ink = {'black': 0, 'red': 0}
+        melee.hp = 90
+        self.assertEqual(b.support(sup, melee), (0, None))              # 고른 뒤 모자라졌으면 힘만
+        self.assertTrue(melee.boost)
 
     def test_drain(self):
         b = self.make([{'hp': 100, 'atk': 20, 'role': 'melee'}], [{'hp': 100, 'atk': 1}, {'hp': 4, 'atk': 1}],

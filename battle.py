@@ -13,7 +13,8 @@
     자기에게 쓰는 스킬(self)은 대상 없이 수비 단계에 해낸다 — 탱커 도발: 이번 턴 적의 공격이 모두 탱커에게,
     도발한 탱커는 받는 피해 x TAUNT_GUARD
     (도발한 탱커에게 닿지 않는 적, 예를 들어 뒷줄 탱커와 근거리 적은 원래대로 친다)
-  · 지원: 서포터만, 아군 하나를 치료 + 이번 턴 공격 힘 보태기
+  · 지원: 서포터만, 아군 하나를 치료 + 이번 턴 공격 힘 보태기. 치료는 잉크를 쓴다 (PRD 6.4: 복원한 선만큼):
+    색마다 그 아군을 그린 그 색 잉크 x 채운 체력 비율 (올림). 남은 잉크(ink)가 모자라면 고를 수 없다
   · 근딜 흡혈(스킬, 적에게): 평타의 DRAIN_POWER 피해, 실제로 깎은 체력의 DRAIN_RATE 만큼 자기 체력 회복
   · 서포터 생명 나눔(스킬, 자기에게): 지금 체력의 SHARE_COST 를 깎고, 깎은 양의 SHARE_GIVE 만큼 다른 아군 모두를 치료.
     SHARE_COOLDOWN 턴에 한 번 (cooldown 스킬은 쓴 턴부터 그만큼 지나야 다시 쓴다)
@@ -43,6 +44,7 @@
   감싸인 핵은 잠자코 있다가 팔이 다 없어져 드러나면 깨어나 제 패턴대로 움직인다
 - 상태 이상: 묶임(다음 턴 행동 못 함), 화상(정한 턴 동안 턴이 끝날 때마다 피해, 겹쳐 걸린다), 약화(다음 턴 주는 피해 x WEAK_MUL)
 """
+import math
 import random
 
 import stats
@@ -168,7 +170,7 @@ def _element_mul(a, d):
 
 
 class Battle:
-    def __init__(self, allies, enemies, rng=None):
+    def __init__(self, allies, enemies, rng=None, ink=None):
         self.allies = sorted(allies, key=lambda f: f.slot)
         self.enemies = sorted(enemies, key=lambda f: f.slot)
         self.rng = rng or random.Random()
@@ -179,6 +181,7 @@ class Battle:
         self.planned = []                     # 고른 순서 (되돌리기용)
         self.focus = None                     # 눌러서 고른, 지금 행동을 정하는 아군
         self.end_burns = []                   # 지난 턴 끝에 화상으로 입은 피해 [(유닛, 피해)]
+        self.ink = dict(ink) if ink is not None else None   # 지원 치료에 쓸 수 있는 잉크 {색: 양} (None 이면 공짜)
         for c in self.enemies + self.allies:
             if c.core:
                 c.guards = [g for g in self.side(c.side) if g.guard and g.boss == c.boss]
@@ -338,7 +341,8 @@ class Battle:
                 return False
             return target is None if self.self_skill(skill) else self.can_hit(f, target, skill)
         if kind == 'support':
-            return target is not None and target.alive and target.side == f.side
+            return (target is not None and target.alive and target.side == f.side
+                    and self.afford(self.support_cost(f, target)))
         return True
 
     def plan(self, f, kind, target=None, skill='basic'):
@@ -466,7 +470,8 @@ class Battle:
             f.defending = True
             return {'kind': kind}
         if kind == 'support':
-            return {'kind': kind, 'healed': self.support(f, t)}
+            healed, cost = self.support(f, t)
+            return {'kind': kind, 'healed': healed, 'cost': cost}
         if kind == 'skill' and SKILLS[a['skill']].get('cooldown'):
             f.ready[a['skill']] = self.round + SKILLS[a['skill']]['cooldown']
         if kind == 'skill' and self.self_skill(a['skill']):
@@ -568,10 +573,33 @@ class Battle:
                 healed.append((x, x.hp - before))
         return {'cost': cost, 'healed': healed}
 
+    def support_heal(self, supporter, ally):
+        """지원으로 채울 체력 (최대 체력까지)."""
+        return max(0, min(ally.max_hp - ally.hp, round(3 + supporter.buff * 2)))
+
+    def support_cost(self, supporter, ally):
+        """지원 치료에 드는 잉크 {색: 양}: 색마다 그 아군을 그린 그 색 잉크 x 채운 체력 비율 (올림). 채울 게 있으면 적어도 검정 1."""
+        heal = self.support_heal(supporter, ally)
+        if heal <= 0:
+            return {}
+        frac = heal / ally.max_hp
+        drawn = (ally.ref or {}).get('ink', {}) if isinstance(ally.ref, dict) else {}
+        cost = {c: math.ceil(n * frac - 1e-9) for c, n in drawn.items() if n * frac > 1e-9}
+        return cost or {'black': 1}
+
+    def afford(self, cost):
+        return self.ink is None or all(self.ink.get(c, 0) >= n for c, n in cost.items())
+
     def support(self, supporter, ally):
-        """서포터: 아군 치료 + 이번 턴 공격 힘 보태기. 치료한 양."""
-        amount = round(3 + supporter.buff * 2)
-        before = ally.hp
-        ally.hp = min(ally.max_hp, ally.hp + amount)
+        """서포터: 아군 치료(잉크를 쓴다) + 이번 턴 공격 힘 보태기. (치료한 양, 쓴 잉크).
+        고른 뒤 잉크가 모자라졌으면 치료 없이 힘만 보탠다."""
+        cost = self.support_cost(supporter, ally)
         ally.boost = True
-        return ally.hp - before
+        if not self.afford(cost):
+            return 0, None
+        if self.ink is not None:
+            for c, n in cost.items():
+                self.ink[c] -= n
+        before = ally.hp
+        ally.hp = min(ally.max_hp, ally.hp + self.support_heal(supporter, ally))
+        return ally.hp - before, cost

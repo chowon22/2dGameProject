@@ -31,6 +31,7 @@ from pico2d import (clear_canvas, update_canvas, draw_rectangle, get_events, SDL
 
 import battle
 import game_framework
+import painter
 import prepare_mode
 import save_data
 import sound
@@ -48,7 +49,7 @@ from ui_button import Button
 W, H = 1280, 720
 INK = prepare_mode.INK
 SOFT = (150, 128, 170)
-NAMES = {'black': '검정', 'red': '빨강', 'green': '초록', 'blue': '파랑'}
+NAMES = painter.NAMES
 FRONT_X, BACK_X = 470, 290                 # 아군 앞줄·뒷줄 x (적은 화면 가운데를 기준으로 뒤집는다)
 LANE_Y = (236, 170, 104)                   # 줄(먼 쪽 → 가까운 쪽)마다 발 y
 LANE_SKEW = (64, 0, -64)                   # 먼 줄은 오른쪽으로 (체력 숫자가 덜 겹치게)
@@ -259,7 +260,7 @@ def init():
     global action_buttons, skill_buttons, bottom_buttons
     bg = {name: image('prepare', name + '.png') for name in ('sky', 'far', 'mid', 'ground', 'shadow')}
     allies, enemies = make_views()
-    battle_state = battle.Battle(allies, enemies)
+    battle_state = battle.Battle(allies, enemies, ink=save_data.ink_left(save_data.current))   # 지원 치료에 쓸 잉크
     anim, queue, mode, skill, popups = None, [], None, 'basic', []
     splashes.clear()
     action_buttons = {k: Button(0, ACTION_Y, f'button_{k}.png', f'button_{k}_hover.png',
@@ -450,7 +451,7 @@ def valid_pick(f, v):
     if g.side != f.side and mode in ('attack', None):
         return battle_state.can_hit(f, g, skill if mode == 'attack' else 'basic')
     if g.side == f.side and mode == 'support':
-        return f.role == 'support' and g.alive
+        return f.role == 'support' and g.alive and battle_state.afford(battle_state.support_cost(f, g))
     if g.side == f.side and mode is None:   # 아군은 눌러서 행동을 고를 유닛으로
         return g.alive
     return False
@@ -494,7 +495,9 @@ def click(mx, my):
         else:
             popups.append(['사거리 밖', v['x'], v['y'] + 140, 1.2, SOFT])
     elif g.side == f.side and f.role == 'support' and mode == 'support':
-        commit(f, 'support', g)
+        if not commit(f, 'support', g) and not battle_state.afford(battle_state.support_cost(f, g)):
+            popups.append(['잉크 부족', v['x'], v['y'] + 140, 1.2, SOFT])
+            sound.sfx('deny')
     elif g.side == f.side:   # 아군을 누르면 그 유닛의 행동을 고른다 (순서 없이, 고른 유닛도 다시)
         battle_state.select(g)
         cancel()
@@ -611,7 +614,13 @@ def apply_hit():
         return
     tv = view_of(a['target'])
     if r['kind'] == 'support':
-        popups.append([f'+{r["healed"]}  공격력 증가', tv['x'], tv['y'] + 120, 1.0, (70, 150, 100)])
+        if r['cost']:   # 치료에 쓴 잉크는 세이브에서도 빠진다
+            for c, n in r['cost'].items():
+                save_data.current['ink'][c] -= n
+            save_data.save_current()
+            popups.append([ink_text(r['cost'], '-'), tv['x'], tv['y'] + 150, 1.4, (90, 110, 200)])
+        word = f'+{r["healed"]}  공격력 증가' if r['healed'] else '잉크 부족  공격력 증가' if r['cost'] is None else '공격력 증가'
+        popups.append([word, tv['x'], tv['y'] + 120, 1.2, (70, 150, 100)])
         sound.sfx('support')
         return
     show_hit(a, r)
@@ -655,9 +664,16 @@ def show_hit(a, r):
         sound.sfx('sink')
 
 
+def ink_text(ink, sign=''):
+    """{색: 양} → '검정 -3  빨강 -1'."""
+    return '  '.join(f'{NAMES.get(c, c)} {sign}{n}' for c, n in ink.items() if n)
+
+
 def collect(enemy, tv):
     """쓰러진 몬스터가 떨어뜨린 잉크를 바로 받고 저장한다."""
     got = stages.add_ink(save_data.current, enemy.ref.get('drop', {}))
+    for c, n in got.items():   # 받은 잉크는 이번 전투 지원 치료에도 바로 쓸 수 있다
+        battle_state.ink[c] = battle_state.ink.get(c, 0) + n
     for c, n in got.items():
         gained[c] = gained.get(c, 0) + n
     save_data.save_current()
@@ -922,6 +938,11 @@ def draw_labels(v):
         text.draw('▼', x, head + 36 + 4 * math.sin(t * 5), 24, (214, 160, 52), 'c')
     if hover is v and f.alive:
         text.draw(f'빠르기 {f.speed}', x, y - 40, 16, SOFT, 'c')
+        if actor and mode == 'support' and f.side == 'ally':   # 지원: 채울 체력과 드는 잉크
+            cost = battle_state.support_cost(actor, f)
+            heal = battle_state.support_heal(actor, f)
+            word = f'+{heal} | {ink_text(cost)}' if cost else '치료 없음 | 공격력 증가'
+            text.draw(word, x, y - 62, 18, (70, 150, 100) if battle_state.afford(cost) else WARN, 'c')
         why = miss_reason(actor, f, skill) if 'part' in v and actor and mode == 'attack' else ''
         if why:   # 가리킨 부위를 못 치면 까닭
             text.draw(why, x, y - 62, 18, WARN, 'c')
@@ -1176,8 +1197,10 @@ def draw_hud():
         attack = '공격 부위 선택' if boss else '공격 대상 선택' + ('' if f.reach == 'far' else ' (가까운 앞줄)')
         msg = f'{name} | ' + {'move': '이동할 칸 선택', 'skill': '스킬 선택', 'attack': attack,
                               'support': '지원 대상 선택'}.get(mode, '행동 선택')
+        if mode == 'support':   # 지원 치료에 쓸 수 있는 남은 잉크
+            text.draw('남은 잉크  ' + (ink_text(battle_state.ink) or '없음'), W / 2, 646, 20, (90, 110, 200), 'c')
         warn = next((e for e in battle_state.alive('enemy') if e.charging), None)
-        if warn:   # 예고: 다음에 큰 기술이 온다
+        if warn and mode != 'support':   # 예고: 다음에 큰 기술이 온다
             text.draw(f'다음 턴  {view_of(warn)["name"]} | {battle.SKILLS[warn.charging]["name"]}  (수비 시 피해 감소)',
                       W / 2, 646, 20, WARN, 'c')
     elif battle_state.phase == 'run' and anim:
