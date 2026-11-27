@@ -619,6 +619,9 @@ def show_hit(a, r):
     tv = view_of(r['target'])
     tv['shake'] = HIT_FLASH
     popups.append([f'-{r["dmg"]}', tv['x'], tv['y'] + 110, 1.0, (210, 70, 80)])
+    if r.get('drained'):   # 흡혈: 친 유닛 머리 위에 회복
+        av = view_of(a['actor'])
+        popups.append([f'+{r["drained"]}  흡혈', av['x'], av['y'] + 120, 1.2, (70, 150, 100)])
     if a['act'].get('lured'):
         popups.append(['도발로 끌림', tv['x'], tv['y'] + 170, 1.0, TAUNT_COLOR])
     if r.get('bound'):

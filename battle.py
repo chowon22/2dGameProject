@@ -14,6 +14,7 @@
     도발한 탱커는 받는 피해 x TAUNT_GUARD
     (도발한 탱커에게 닿지 않는 적, 예를 들어 뒷줄 탱커와 근거리 적은 원래대로 친다)
   · 지원: 서포터만, 아군 하나를 치료 + 이번 턴 공격 힘 보태기
+  · 근딜 흡혈(스킬, 적에게): 평타의 DRAIN_POWER 피해, 실제로 깎은 체력의 DRAIN_RATE 만큼 자기 체력 회복
   · 서포터 생명 나눔(스킬, 자기에게): 지금 체력의 SHARE_COST 를 깎고, 깎은 양의 SHARE_GIVE 만큼 다른 아군 모두를 치료.
     SHARE_COOLDOWN 턴에 한 번 (cooldown 스킬은 쓴 턴부터 그만큼 지나야 다시 쓴다)
   · 넘기기: 아무것도 안 함
@@ -56,6 +57,8 @@ ADVANCE = 0.5         # 뒷줄 근거리 적이 앞 칸이 비었을 때 앞으�
 STEP = {'move': 0, 'defend': 1, 'support': 1, 'charge': 1, 'attack': 2, 'skill': 2}   # 해내는 단계 (이동 → 수비·지원·자기 스킬·힘 모으기 → 공격·스킬)
 KINDS = ('move', 'defend', 'attack', 'skill', 'support', 'wait')
 WEAK_MUL = 0.7        # 약화: 주는 피해 배율
+DRAIN_POWER = 0.5     # 흡혈: 평타의 이만큼 피해를 주고
+DRAIN_RATE = 0.5      # 실제로 깎은 체력의 이만큼을 자기 체력으로
 SHARE_COST = 0.5      # 생명 나눔: 지금 체력의 이만큼을 깎고
 SHARE_GIVE = 0.5      # 깎은 양의 이만큼을 다른 아군 모두에게 채운다 (체력 100 → 50 깎고 모두 25)
 SHARE_COOLDOWN = 3    # 쓴 턴부터 이만큼 턴이 지나야 다시 (3턴에 한 번)
@@ -70,6 +73,7 @@ BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 
 SKILLS = {
     'basic': {'name': '평타', 'power': 1.0, 'reach': None},
     'taunt': {'name': '도발', 'self': True},
+    'drain': {'name': '흡혈', 'power': DRAIN_POWER, 'reach': None, 'drain': DRAIN_RATE},
     'share': {'name': '생명 나눔', 'self': True, 'cooldown': SHARE_COOLDOWN},
     'flame': {'name': '불꽃 휘두르기', 'power': 1.0, 'reach': None, 'burn': 2},
     'flame_wave': {'name': '불길 휩쓸기', 'power': 0.7, 'reach': None, 'area': 'front', 'burn': 1},
@@ -82,7 +86,7 @@ SKILLS = {
     'burst': {'name': '세 색 폭발', 'power': 1.4, 'reach': 'far', 'area': 'all', 'charge': True},
 }
 STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화'}
-ROLE_SKILLS = {'tank': ['taunt'], 'support': ['share']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
+ROLE_SKILLS = {'tank': ['taunt'], 'melee': ['drain'], 'support': ['share']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
 
 def neighbors(slot):
@@ -479,9 +483,15 @@ class Battle:
         """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'statuses', 'fallen', 'sunk'}.
         statuses: 새로 건 상태 이상 ('bind' / 'burn' / 'weak')."""
         dmg = self.damage(f, t, skill)
+        before = t.hp
         t.hp = max(0, t.hp - dmg)
         r = {'target': t, 'dmg': dmg, 'mul': _element_mul(f, t), 'killed': not t.alive, 'bound': False, 'fallen': [],
-             'sunk': [], 'statuses': []}
+             'sunk': [], 'statuses': [], 'drained': 0}
+        if SKILLS[skill].get('drain') and f.alive:   # 흡혈: 실제로 깎은 만큼에서 (남은 체력보다 많이 칠 수는 없다)
+            gain = round((before - t.hp) * SKILLS[skill]['drain'])
+            old = f.hp
+            f.hp = min(f.max_hp, f.hp + gain)
+            r['drained'] = f.hp - old
         if t.stack is not None and not t.alive:   # 탑 칸이 쓰러지면 위 칸들이 내려앉는다
             r['sunk'] = self.sink(t)
         sk = SKILLS[skill]

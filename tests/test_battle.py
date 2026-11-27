@@ -270,6 +270,22 @@ class BattleTest(unittest.TestCase):
         self.assertTrue(melee.boost)
         self.assertGreater(b.damage(melee, e), 2)                 # 힘을 받은 공격
 
+    def test_drain(self):
+        b = self.make([{'hp': 100, 'atk': 20, 'role': 'melee'}], [{'hp': 100, 'atk': 1}, {'hp': 4, 'atk': 1}],
+                      enemy_slots=[1, 0])
+        melee = b.allies[0]
+        small, big = b.enemies                                         # 칸 순서 (0: 체력 4, 1: 체력 100)
+        melee.hp = 50
+        self.assertIn('drain', melee.skills)
+        self.assertIn('skill', b.kinds(melee))
+        r = b.hit(melee, big, 'drain')
+        self.assertEqual(r['dmg'], 10)                                 # 평타의 절반
+        self.assertEqual((r['drained'], melee.hp), (5, 55))            # 넣은 딜의 절반을 체력으로
+        r = b.hit(melee, small, 'drain')
+        self.assertEqual(r['drained'], 2)                              # 남은 체력(4)만큼만 깎였으니 그 절반
+        melee.hp = melee.max_hp
+        self.assertEqual(b.hit(melee, big, 'drain')['drained'], 0)     # 최대 체력을 넘지 않는다
+
     def test_taunt_skill(self):
         b = self.make([{'hp': 100, 'atk': 1, 'role': 'tank', 'speed': 1}, {'hp': 30, 'atk': 1, 'role': 'melee'},
                        {'hp': 30, 'atk': 1, 'role': 'ranged'}],
@@ -278,7 +294,7 @@ class BattleTest(unittest.TestCase):
         self.assertIn('taunt', tank.skills)
         self.assertNotIn('taunt', melee.skills)
         self.assertIn('skill', b.kinds(tank))
-        self.assertNotIn('skill', b.kinds(melee))                 # 스킬이 없으면 스킬 행동도 없다
+        self.assertNotIn('skill', b.kinds(ranged))                # 스킬이 없으면 스킬 행동도 없다
         self.assertFalse(b.plan(tank, 'attack', None, 'taunt'))   # 도발은 공격이 아니라 스킬
         self.assertFalse(b.plan(tank, 'skill', b.enemies[0], 'taunt'))   # 도발은 대상 없이
         self.assertTrue(b.plan(tank, 'skill', None, 'taunt'))
