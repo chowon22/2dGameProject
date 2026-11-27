@@ -32,7 +32,7 @@
 - 핵(core)은 감싼 부위(guard: 대장은 두 팔과 날개)가 하나라도 남아 있으면 칠 수 없다 (locked). 다 없애면 드러난다
 - 핵이 쓰러지면 남은 부위도 함께 무너진다 (fallen)
 - 보스 공격 스킬: 몬스터마다 attack 에 적힌 스킬로 친다. area 스킬은 닿는 아군 모두를 (도발에 끌리지 않는다),
-  bind 스킬은 맞은 아군을 다음 턴 이동하지 못하게 묶는다
+  bind 스킬은 맞은 아군을 묶어 다음 턴 아무 행동도 못 하게 한다 (고르기 없이 '묶임'으로 넘어간다)
 - 탑(stack): 부위가 아래(0)부터 쌓여 있다. 아래 칸이 쓰러지면 남은 칸들이 한 칸씩 내려앉아 아래 칸들의 자리를
   차지한다 (sunk)
 - 거리(dist): 부위마다 0, 1, 2… 근거리는 거리 0 인 부위만 (어느 줄에서든) 친다. 거리 0 부위가 다 없어지면
@@ -41,7 +41,7 @@
 - 부위는 자리를 스스로 옮기지 않는다 (뒷줄 근거리 적이 앞으로 나오는 ADVANCE 를 하지 않는다)
 - 보스 패턴: 부위마다 pattern 의 스킬을 차례로 쓴다. charge 스킬은 한 턴 힘을 모으고(예고) 다음 턴에 쓴다.
   감싸인 핵은 잠자코 있다가 팔이 다 없어져 드러나면 깨어나 제 패턴대로 움직인다
-- 상태 이상: 묶임(다음 턴 이동 못 함), 화상(정한 턴 동안 턴이 끝날 때마다 피해, 겹쳐 걸린다), 약화(다음 턴 주는 피해 x WEAK_MUL)
+- 상태 이상: 묶임(다음 턴 행동 못 함), 화상(정한 턴 동안 턴이 끝날 때마다 피해, 겹쳐 걸린다), 약화(다음 턴 주는 피해 x WEAK_MUL)
 """
 import random
 
@@ -69,7 +69,7 @@ BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 
 # 보스 부위 스킬 (몬스터 pattern 을 차례로 돈다):
 #   area: 'all' 닿는 상대 모두 / 'front' 상대 앞줄 모두 (도발에 끌리지 않는다)
 #   charge: 한 턴 힘을 모으고(예고) 다음 턴에 쓴다. 그 사이 수비로 버틸 수 있다
-#   bind: 다음 턴 이동 못 함 / burn: (턴 수) 턴이 끝날 때마다 화상 피해 / weak: 다음 턴 주는 피해 x WEAK_MUL
+#   bind: 다음 턴 행동 못 함 / burn: (턴 수) 턴이 끝날 때마다 화상 피해 / weak: 다음 턴 주는 피해 x WEAK_MUL
 SKILLS = {
     'basic': {'name': '평타', 'power': 1.0, 'reach': None},
     'taunt': {'name': '도발', 'self': True},
@@ -133,7 +133,7 @@ class Fighter:
         self.guard = st.get('guard', False)            # 핵을 감싸는 부위 (팔)
         self.guards = []                               # 핵: 감싸는 부위들 (Battle 이 채운다)
         self.stack = st.get('stack')                   # 탑: 아래부터 몇 번째 칸 (0 = 맨 아래)
-        self.bound = 0                                 # 이 턴까지 묶여서 이동하지 못한다
+        self.bound = 0                                 # 이 턴까지 묶여서 아무 행동도 못 한다
         self.ready = {}                                # cooldown 스킬 → 다시 쓸 수 있는 턴
         self.dist = st.get('dist')                     # 부위 보스: 처음 거리 (0 이면 근거리로 닿는다)
         if self.dist is None and self.boss:
@@ -294,13 +294,25 @@ class Battle:
             return self.focus
         return next((f for f in self.allies if f.alive and f not in self.plans), None)
 
+    def held(self, f):
+        """덩굴에 묶여 이번 턴 아무 행동도 못 한다."""
+        return f.bound >= self.round
+
+    def hold_bound(self):
+        """이번 턴 묶인 아군은 고르기 없이 넘기기 ('묶임')."""
+        for f in self.alive('ally'):
+            if self.held(f):
+                self.plans[f] = {'actor': f, 'kind': 'wait', 'target': None, 'skill': 'basic', 'held': True}
+
     def select(self, f):
-        """아군 f 의 행동을 지금 고르기로 (순서 없이, 이미 고른 아군도 다시)."""
-        if self.phase == 'plan' and f.side == 'ally' and f.alive:
+        """아군 f 의 행동을 지금 고르기로 (순서 없이, 이미 고른 아군도 다시). 묶인 아군은 고를 수 없다."""
+        if self.phase == 'plan' and f.side == 'ally' and f.alive and not self.held(f):
             self.focus = f
 
     def kinds(self, f):
         """f 가 고를 수 있는 행동."""
+        if self.held(f):
+            return ['wait']
         out = []
         if self.move_slots(f):
             out.append('move')
@@ -364,7 +376,7 @@ class Battle:
     def plan_enemies(self):
         reserved = set()
         for e in self.alive('enemy'):
-            if e.passive or e.locked:   # 감싸인 핵은 드러날 때까지 잠자코 있다
+            if e.passive or e.locked or self.held(e):   # 감싸인 핵은 드러날 때까지 잠자코 있다 / 묶였다
                 continue
             front = e.slot - 3
             if (not e.boss and e.reach == 'near' and e.slot >= 3   # 부위는 자리를 스스로 옮기지 않는다
@@ -528,6 +540,7 @@ class Battle:
         self.taunters = {}
         self.round += 1
         self.phase = 'plan'
+        self.hold_bound()
 
     # ------------------------------------------------------------ 계산
     def damage(self, attacker, target, skill='basic'):

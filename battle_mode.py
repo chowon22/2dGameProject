@@ -1073,6 +1073,8 @@ def draw_splash():
 
 def plan_text(p):
     word, f, tgt = PLAN_WORDS[p['kind']], p['actor'], p['target']
+    if p.get('held'):   # 덩굴에 묶여 이번 턴 쉰다
+        return battle.STATUS_NAMES['bind']
     if p['kind'] == 'move':
         if tgt // 3 != f.slot // 3:
             return '뒤로 이동' if tgt >= 3 else '앞으로 이동'

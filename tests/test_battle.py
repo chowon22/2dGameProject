@@ -286,6 +286,26 @@ class BattleTest(unittest.TestCase):
         melee.hp = melee.max_hp
         self.assertEqual(b.hit(melee, big, 'drain')['drained'], 0)     # 최대 체력을 넘지 않는다
 
+    def test_bind_holds_a_turn(self):
+        b = self.make([{'hp': 99, 'atk': 1, 'role': 'melee'}, {'hp': 99, 'atk': 1, 'role': 'tank'}],
+                      [{'hp': 99, 'atk': 5, 'attack': 'vine'}])
+        melee, tank = b.allies
+        r = b.hit(b.enemies[0], melee, 'vine')
+        self.assertIn('bind', r['statuses'])
+        b.end_round()
+        self.assertTrue(b.held(melee))
+        self.assertEqual(b.kinds(melee), ['wait'])                     # 다음 턴은 아무 행동도 못 한다
+        self.assertTrue(b.plans[melee].get('held'))                    # 고르기 없이 넘어간다
+        self.assertIs(b.planner(), tank)
+        b.select(melee)
+        self.assertIs(b.planner(), tank)                               # 묶인 아군은 고를 수 없다
+        b.plan(tank, 'wait')
+        self.assertTrue(b.ready())
+        b.queue()
+        b.end_round()
+        self.assertFalse(b.held(melee))                                # 한 턴만
+        self.assertIn('attack', b.kinds(melee))
+
     def test_taunt_skill(self):
         b = self.make([{'hp': 100, 'atk': 1, 'role': 'tank', 'speed': 1}, {'hp': 30, 'atk': 1, 'role': 'melee'},
                        {'hp': 30, 'atk': 1, 'role': 'ranged'}],
