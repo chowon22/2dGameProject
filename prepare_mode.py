@@ -2,11 +2,12 @@
 
 - 옆에서 본 수채화 들판이 층마다 다른 빠르기로 흘러가고 (먼 언덕은 느리게, 땅은 빠르게),
   검은 잉크통을 안은 소년이 왼쪽에서 달려 들어와 오른쪽을 향해 계속 달린다 (3프레임 달리기)
-- 왼쪽 위: 지금 가진 잉크 (검정·빨강·초록·파랑)
+- 왼쪽 위: 지금 가진 잉크 (검정·빨강·초록·파랑, 섞은 노랑·청록·자홍)
 - 아래 버튼: 유닛 추가하기 / 잉크 섞기 / 내 유닛 / 출발하기! — 아직 만들지 않은 기능은 '곧 만들어요' 쪽지
 - 내 유닛 화면에서 필드에 놓은 유닛들이 같은 자리 그대로 소년 뒤를 따라 걷는다 (party_view)
 - 출발하기!: 월드 고르기(world_mode) → 스테이지 → 출전 준비 → 전투
 - 유닛 추가하기: 그 위에 유닛 그리기 화면(draw_mode)을 띄운다
+- 잉크 섞기: 그 위에 잉크 섞기 화면(mix_mode)을 띄운다 — 두 잉크를 섞어 노랑·청록·자홍을 만든다
 - 내 유닛: 그 위에 내 유닛 화면(units_mode)을 띄운다 — 가진 잉크 안에서 데리고 갈 유닛을 고른다
 - 설정: 그 위에 설정 창(settings_mode)을 띄운다 (배경음·효과음 크기 등)
 - 타이틀로 / ESC: 저장하고 타이틀로. 나갈 때(창 닫기 포함) 저장한다
@@ -15,6 +16,7 @@ from pico2d import (clear_canvas, update_canvas, get_events, hide_cursor,
                     SDL_QUIT, SDL_KEYDOWN, SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT, SDLK_ESCAPE)
 
 import game_framework
+import painter
 import save_data
 import text
 import party_view
@@ -35,7 +37,8 @@ SPEED = {'far': 14, 'mid': 60, 'ground': 170}
 FADE_IN = 0.6
 TOAST_TIME = 1.8
 INK = (86, 68, 106)
-INK_COLORS = ('black', 'red', 'green', 'blue')
+INK_COLORS = painter.COLORS
+HUD_W, HUD_GAP = 660, 88   # 잉크 쪽지 폭, 잉크 사이 간격
 IMAGES = ['sky', 'far', 'mid', 'ground', 'boy_line_0', 'boy_line_1', 'boy_line_2', 'shadow', 'hud', 'toast'] + \
     [f'ink_{c}' for c in INK_COLORS]
 
@@ -66,6 +69,11 @@ def soon(name):
 def add_unit():
     import draw_mode   # draw_mode 가 이 모듈을 불러 쓰므로 여기서 늦게 부른다
     game_framework.push_mode(draw_mode)
+
+
+def mix_ink():
+    import mix_mode   # mix_mode 가 이 모듈을 불러 쓰므로 여기서 늦게 부른다
+    game_framework.push_mode(mix_mode)
 
 
 def my_units():
@@ -99,7 +107,7 @@ def init():
     gap = 272
     x0 = W / 2 - gap * 1.5
     buttons = [Button(x0 + gap * i, 62, f'button_{name}.png', f'button_{name}_hover.png', action, 0.4 * i, 'prepare')
-               for i, (name, action) in enumerate((('add_unit', add_unit), ('mix', soon('잉크 섞기')),
+               for i, (name, action) in enumerate((('add_unit', add_unit), ('mix', mix_ink),
                                                    ('units', my_units), ('depart', depart)))]
     buttons.append(Button(W - 112, H - 52, 'button_back.png', 'button_back_hover.png', back_to_title, 1.3, 'prepare'))
     buttons.append(Button(W - 292, H - 52, 'button_settings.png', 'button_settings_hover.png', open_settings, 1.7,
@@ -180,13 +188,13 @@ def draw_boy():
 
 
 def draw_hud():
-    hud.draw(250, 646)
+    hud.draw(HUD_W / 2 + 14, 646, HUD_W, hud.h)   # 잉크 일곱 가지가 들어가게 옆으로 늘린다
     # 남은 잉크: 내 유닛에 놓은 유닛들에 드는 만큼 빠져 있다 (빼면 돌아온다)
     ink = save_data.ink_left(save_data.current) if save_data.current else {c: 0 for c in INK_COLORS}
     for i, c in enumerate(INK_COLORS):
-        x = 72 + i * 106
-        ink_icons[c].draw(x, 648, 42, 48)
-        text.draw(str(ink.get(c, 0)), x + 26, 646, 30, INK)
+        x = 62 + i * HUD_GAP
+        ink_icons[c].draw(x, 648, 34, 39)
+        text.draw(str(ink.get(c, 0)), x + 22, 646, 26, INK)
 
 
 def draw_toast():
