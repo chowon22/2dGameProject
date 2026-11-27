@@ -74,6 +74,7 @@ LUNGE = 0.42                               # 상대 쪽으로 다가가는 정�
 FADE_IN = 0.3
 DRAWN_STATUSES = ('bind', 'burn')         # 글씨 대신 몸에 겹쳐 그리는 상태 이상 (image/status, tools/gen_status.py)
 BURN_FRAMES, BURN_FPS = 4, 8               # 화상 불꽃 그림 수, 1초에 넘기는 수
+MASK_GROW = 6                              # 부위 누르는 곳을 그림보다 넓힌 픽셀 (assets.mask grow)
 HURT_MIN = stats.HURT_MIN                  # 쓰러질 때 여기서부터 사라진다
 HIT_FLASH = 0.3                            # 맞는 순간 흔들리며 흐려지는 시간
 HP_BAR_W, HP_BAR_H = 84, 12                # 발밑 체력바 크기
@@ -212,7 +213,7 @@ def make_views():
         if e['part']:   # 부위 보스: 도화지를 겹쳐 그리고, 체력바는 부위 자리(point)에
             folder, name = e['image']
             v = {'f': f, 'layer': image(folder, name), 'glow': image(folder, name.replace('.png', '_glow.png')),
-                 'mask': mask(folder, name),
+                 'mask': mask(folder, name, grow=MASK_GROW),
                  'part': e['part'], 'z': e['part']['z'], 'name': e['name'], 'dead_t': 0.0}
             wings = name.replace('.png', '_wings.png')
             if exists(folder, wings):   # 탑 칸: 맨 아래가 되면 다는 날개
@@ -963,6 +964,19 @@ def bottom_piece(parts):
                default=None)
 
 
+def boss_foot(parts):
+    """보스 몸통(핵) 발밑 화면 자리: 몸통 그림 맨 아래 가운데. 몸통이 없는 보스(탑)는 None."""
+    core = next((v for v in parts if v['f'].core), None)
+    if not core:
+        return None
+    if 'foot' not in core:   # 몸통 그림의 맨 아래 줄 가운데 (도화지 좌표, 한 번만 찾는다)
+        w, h, data = core['mask']
+        y = next(y for y in range(h - 1, -1, -1) if any(data[y * w:(y + 1) * w]))
+        xs = [x for x in range(w) if data[y * w + x]]
+        core['foot'] = ((min(xs) + max(xs)) / 2, y - MASK_GROW)
+    return part_xy(core, *core['foot'])
+
+
 def draw_boss():
     """부위 보스: 그림자 하나, 그 위에 부위 그림을 뒤 부위부터 (체력바·글씨는 다 그린 뒤 draw_fighter 가)."""
     parts = sorted((v for v in views if 'part' in v), key=lambda v: v['z'])
@@ -980,8 +994,9 @@ def draw_boss():
         on = (mode is None and hover_boss) or (mode == 'attack' and picked and valid_pick(actor, picked))
         if on or mode == 'attack':   # 가리키면 노란 원, 공격 고르는 중이면 옅은 원
             spot_img = image('draw', 'spot_on.png' if on else 'spot.png')
+            sx, sy = boss_foot(parts) or (gx, gy)
             k = gw * 1.15 / spot_img.w
-            spot_img.draw(gx, gy, spot_img.w * k, spot_img.h * k)
+            spot_img.draw(sx, sy, spot_img.w * k, spot_img.h * k)
     glow = 0.0
     if picked:   # 칠 수 있는 부위는 밝게, 못 치는 부위(잠김·사거리 밖)는 옅게
         glow = (0.65 + 0.35 * math.sin(t * 7)) if valid_pick(actor, picked) else 0.45
