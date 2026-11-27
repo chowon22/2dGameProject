@@ -791,12 +791,8 @@ def draw_fighter(v):
     if 'part' not in v:   # 부위 그림은 draw_boss 가 먼저 다 그린다 (여기서는 체력바·글씨만)
         bg['shadow'].draw(x, y - 2, 90, 16)
     actor = battle_state.planner() if planning() else None
-    if 'part' in v:   # 보스 부위: 체력바 자리에 원 (가리킨 부위·보스 전체를 가리키면 노란 원, 칠 수 있는 부위는 옅은 원)
-        if valid_pick(actor, v):
-            if hover is v or (mode is None and hover_boss):
-                image('draw', 'spot_on.png').draw(x, y)
-            elif mode == 'attack':
-                image('draw', 'spot.png').draw(x, y)
+    if 'part' in v:   # 보스 부위는 발밑 원이 없다 (보스 전체 아래 원 하나, draw_boss)
+        pass
     elif f is actor or (hover is v and valid_pick(actor, v)):
         image('draw', 'spot_on.png').draw(x, y)
     elif actor and mode == 'attack' and valid_pick(actor, v):   # 칠 수 있는 적
@@ -980,6 +976,12 @@ def draw_boss():
     bg['shadow'].draw(gx, gy, gw, gw * 0.13)
     picked = picked_part()
     actor = battle_state.planner() if planning() else None
+    if actor and any(valid_pick(actor, v) for v in parts if v['f'].alive):   # 보스 전체 발밑에 원 하나
+        on = (mode is None and hover_boss) or (mode == 'attack' and picked and valid_pick(actor, picked))
+        if on or mode == 'attack':   # 가리키면 노란 원, 공격 고르는 중이면 옅은 원
+            spot_img = image('draw', 'spot_on.png' if on else 'spot.png')
+            k = gw * 1.15 / spot_img.w
+            spot_img.draw(gx, gy, spot_img.w * k, spot_img.h * k)
     glow = 0.0
     if picked:   # 칠 수 있는 부위는 밝게, 못 치는 부위(잠김·사거리 밖)는 옅게
         glow = (0.65 + 0.35 * math.sin(t * 7)) if valid_pick(actor, picked) else 0.45
