@@ -251,7 +251,23 @@ def sfx_all(only=None):
     thud = sweep(170, 55, 0.16, sr) * np.exp(-t(0.16) / 0.05)
     reseed('hit')
     slap = filt(noise(0.05, sr), sr, 600, 5000) * np.exp(-t(0.05) / 0.01)
-    S['hit'] = mix(thud, slap * 0.6)
+    # 맞기: 젖은 물감이 종이에 퍽 튀는 소리 (예전 '쿵 + 착' 은 e2e4bc5).
+    #   둥근 '퍽' 몸통(짧게 떨어지는 낮은 음) + 촉촉한 물감 잡음(중저음만, 짧게) + 뒤따라 튀는 작은 물방울 몇 개
+    reseed('splat')
+    pt = t(0.11)
+    body = np.sin(2 * np.pi * np.cumsum(np.interp(pt, [0, 0.11], [230, 95])) / sr) * np.exp(-pt / 0.03) * np.minimum(1, pt / 0.002)
+    wet = filt(noise(0.16, sr), sr, 220, 1600) * np.exp(-t(0.16) / 0.04) * np.minimum(1, t(0.16) / 0.003)
+    wet *= 1 + 0.5 * np.sin(2 * np.pi * 38 * t(0.16) + rng.uniform(0, 6))   # 질척하게 살짝 출렁
+    splat = mix(body * 0.9, wet * 0.75)
+    out = np.zeros(int(0.32 * sr))
+    out[:len(splat)] += splat
+    for _ in range(5):   # 튀어 떨어지는 작은 방울
+        at = int(rng.uniform(0.04, 0.2) * sr)
+        f0 = rng.uniform(700, 1300)
+        dt_ = t(0.025)
+        drop = np.sin(2 * np.pi * np.cumsum(f0 * (1 + 0.8 * dt_ / 0.025)) / sr) * np.exp(-dt_ / 0.006) * rng.uniform(0.08, 0.18)
+        out[at:at + len(drop)] += drop[:len(out) - at]
+    S['hit'] = reverb(out, sr, 0.4, 0.12)
     S['crit'] = mix(S['hit'], np.concatenate([np.zeros(int(0.02 * sr)), bell(midi('A6'), 0.5, sr, 0.35)]))
     twang = np.sin(2 * np.pi * 220 * t(0.3) + 3 * np.sin(2 * np.pi * 12 * t(0.3)) * np.exp(-t(0.3) / 0.05)) * np.exp(-t(0.3) / 0.08)
     S['shoot'] = mix(twang * 0.6, S['swing'][:int(0.18 * sr)] * 0.6)
@@ -314,6 +330,25 @@ def sfx_all(only=None):
     S['freeze'] = reverb(mix(frost, *[np.concatenate([np.zeros(int(i * 0.035 * sr)), bell(midi(n), 0.7, sr, 0.45)])
                                      for i, n in enumerate(('E7', 'B6', 'G#7'))]), sr, 0.9, 0.3)
     # 얼음 깸: 짧게 쩍 금 가는 소리
+    # 독: 낮게 꾸르륵 올라오는 거품 몇 개 (보글)
+    reseed('poison')
+    out = np.zeros(int(0.5 * sr))
+    for i in range(7):
+        at = int((0.03 + i * 0.06 + rng.uniform(0, 0.03)) * sr)
+        f0 = rng.uniform(170, 300) * (1 - 0.06 * i)
+        bt = t(0.07)
+        bub = np.sin(2 * np.pi * np.cumsum(f0 * (1 + 1.2 * bt / 0.07)) / sr) * np.exp(-bt / 0.02) * np.minimum(1, bt / 0.002)
+        out[at:at + len(bub)] += bub[:len(out) - at] * rng.uniform(0.5, 1)
+    S['poison'] = reverb(mix(out, filt(noise(0.5, sr), sr, 120, 700) * np.sin(np.pi * t(0.5) / 0.5) * 0.15), sr, 0.6, 0.2)
+    # 풀 회복: 잎이 살랑 + 마림바 두 음이 부드럽게 올라간다
+    reseed('grow')
+    leaf = filt(noise(0.35, sr), sr, 2500, 8000) * np.sin(np.pi * t(0.35) / 0.35) ** 2 * 0.12
+    S['grow'] = reverb(mix(leaf, marimba(midi('G5'), 0.4, sr, 0.5),
+                           np.concatenate([np.zeros(int(0.1 * sr)), marimba(midi('D6'), 0.5, sr, 0.45)])), sr, 0.8, 0.25)
+    # 느려짐: 테이프가 늘어지듯 음이 축 처진다
+    st_ = t(0.45)
+    S['slow'] = np.sin(2 * np.pi * np.cumsum(np.interp(st_, [0, 0.45], [520, 180]) * (1 + 0.04 * np.sin(2 * np.pi * 7 * st_))) / sr) \
+        * env(len(st_), sr, 0.01, 0.3, 0.5, 0.12) * 0.5
     reseed('thaw')
     S['thaw'] = mix(*[np.concatenate([np.zeros(int(rng.uniform(0, 0.08) * sr)),
                                       filt(noise(0.03, sr), sr, 2500, 11000) * np.exp(-t(0.03) / 0.006) * rng.uniform(0.4, 1)])
@@ -363,7 +398,7 @@ LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
     'stir_0': 0.5, 'stir_1': 0.5, 'stir_2': 0.5,
-    'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'zap': 0.5, 'freeze': 0.5, 'thaw': 0.45, 'win': 0.8, 'lose': 0.7,
+    'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'zap': 0.5, 'freeze': 0.5, 'thaw': 0.45, 'poison': 0.5, 'grow': 0.45, 'slow': 0.42, 'win': 0.8, 'lose': 0.7,
 }
 
 
