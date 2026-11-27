@@ -54,6 +54,7 @@ DONE_TIME = 1.4                                # 다 섞인 뒤 고르기로 돌
 SPEED_LO, SPEED_HI, SPEED_MAX = 1.0, 2.0, 3.0  # 알맞은 젓기 빠르기 (초당 바퀴), 속도 막대 끝
 GRADES = ((0.85, '완벽', 1.3), (0.6, '좋음', 1.15), (0.35, '보통', 1.0), (0.0, '아쉬움', 0.75))   # 잘 저은 비율 이상 → 등급, 배율
 METER_X, METER_Y, METER_W = 1010, 330, 220     # 속도 막대 (왼쪽 끝, 가운데 y, 폭)
+SLOSH_STEP = math.pi                           # 이만큼 저을 때마다 출렁 소리
 SPILL_GAP = 0.22                               # 너무 빠르면 이 간격으로 물감이 튄다
 
 
@@ -74,6 +75,8 @@ speed = 0.0             # 지금 젓는 빠르기 (초당 바퀴, 부드럽게)
 last_stir = 0.0         # 직전 프레임의 stir
 good = total = 0.0      # 앞으로 저은 각도 중 알맞은 빠르기로 저은 각도 / 전체
 spill_t = 0.0
+slosh = 0.0             # 지난 출렁 소리 뒤로 저은 각도 (반 바퀴마다 한 번 출렁)
+slosh_i = 0
 made = 0                # 이번에 만든 잉크 (등급 배율을 곱한 양)
 liquid_img = None       # 그릇 안쪽 (mix_liquid 가 그린 것을 올리는 텍스처)
 buttons = []
@@ -194,8 +197,6 @@ def stir_at(mx, my):
     if stir_angle is not None:
         d = (a - stir_angle + math.pi) % (2 * math.pi) - math.pi
         stir += d
-        if abs(d) > 0.02:
-            sound.sfx('brush', 0.35)
     stir_angle = a
 
 
@@ -286,7 +287,7 @@ def handle_events():
 
 
 def update():
-    global t, toast, swirl, phase, done_t, speed, last_stir, good, total, spill_t
+    global t, toast, swirl, phase, done_t, speed, last_stir, good, total, spill_t, slosh, slosh_i
     dt = game_framework.frame_time
     t += dt
     for b in all_buttons():
@@ -309,6 +310,11 @@ def update():
             total += abs(d)
             if SPEED_LO <= speed <= SPEED_HI:
                 good += abs(d)
+        slosh += abs(d)
+        if slosh >= SLOSH_STEP:   # 반 바퀴 저을 때마다 출렁 (빨리 저을수록 크게, 세 가지 소리를 번갈아)
+            slosh = 0.0
+            slosh_i = (slosh_i + 1) % 3
+            sound.sfx(f'stir_{slosh_i}', min(1.0, 0.45 + 0.35 * speed))
         spill_t -= dt
         if speed > SPEED_HI and spill_t <= 0:   # 너무 빠르면 물감이 넘쳐 튄다
             spill_t = SPILL_GAP

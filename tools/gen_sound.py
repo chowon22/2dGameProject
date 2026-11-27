@@ -12,6 +12,7 @@
 """
 import math
 import os
+import sys
 import wave
 
 import numpy as np
@@ -202,7 +203,8 @@ def shaker(sr, vel=1.0):
 
 
 # ================================================================ 효과음
-def sfx_all():
+def sfx_all(only=None):
+    """only: 이 이름들만 저장 (예: python tools/gen_sound.py stir_0 stir_1 stir_2)."""
     sr = SFX_RATE
     S = {}
     t = lambda d: t_(d, sr)  # noqa: E731
@@ -306,7 +308,34 @@ def sfx_all():
     S['lose'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.28 * sr)), music_box(midi(n), 1.4, sr, 0.7)])
                              for i, n in enumerate(('E5', 'C5', 'A4', 'E4'))],
                            np.concatenate([np.zeros(int(0.3 * sr)), pad([midi('A3'), midi('C4'), midi('E4')], 1.9, sr, 0.45)])), sr, 1.5, 0.3)
+    # ---- 잉크 섞기: 그릇 속 물감을 젓는 소리. 액체 소리는 아주 작은 거품이 잔뜩 터지는 소리라서
+    #      (거품 하나 = 음이 살짝 올라가며 금방 사라지는 사인, 작을수록 높고 작다) 거품 구름 + 낮게 출렁이는 물결.
+    #      한 번 휘젓는 길이 0.5초, 세 가지를 번갈아 튼다
+    for i in range(3):
+        reseed(f'stir_{i}')
+        d = 0.5
+        tt = t(d)
+        swell = np.sin(np.pi * np.clip(tt / d, 0, 1)) ** 1.5                    # 휘저을 때 커졌다 잦아든다
+        slosh = filt(noise(d, sr), sr, 60, 420, soft=2.0) * swell * (1 + 0.4 * np.sin(2 * np.pi * rng.uniform(3, 5) * tt))
+        out = slosh * 0.55
+        n = int(rng.integers(34, 46))
+        for _ in range(n):
+            # 출렁임이 클 때 거품이 많이 생긴다
+            at = d * np.clip(0.5 + 0.28 * rng.standard_normal(), 0.02, 0.9)
+            f0 = float(np.exp(rng.uniform(np.log(380), np.log(1700))))
+            tau = float(np.clip(9.0 / f0, 0.004, 0.022))
+            bd = tau * 5
+            bt = t(bd)
+            f = f0 * (1 + 0.9 * bt / bd)                                         # 터지며 음이 올라간다
+            bub = np.sin(2 * np.pi * np.cumsum(f) / sr) * np.exp(-bt / tau) * np.minimum(1, bt / 0.0006)
+            amp = (f0 / 380) ** -0.55 * rng.uniform(0.35, 1.0)
+            s0 = int(at * sr)
+            seg = bub[:max(0, len(out) - s0)] * amp * 0.5
+            out[s0:s0 + len(seg)] += seg
+        S[f'stir_{i}'] = reverb(out, sr, 0.35, 0.12)
     for name, x in S.items():
+        if only and name not in only:
+            continue
         save(x, sr, 'sfx', name + '.wav', peak=LEVEL[name])
 
 
@@ -315,6 +344,7 @@ LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
     'deny': 0.42, 'save': 0.5, 'confirm': 0.55, 'delete': 0.42,
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
+    'stir_0': 0.34, 'stir_1': 0.34, 'stir_2': 0.34,
     'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'win': 0.8, 'lose': 0.7,
 }
 
@@ -489,5 +519,8 @@ def bgm_all():
 
 
 if __name__ == '__main__':
-    sfx_all()
-    bgm_all()
+    if len(sys.argv) > 1:   # 이름을 주면 그 효과음만 (다른 소리는 그대로)
+        sfx_all(set(sys.argv[1:]))
+    else:
+        sfx_all()
+        bgm_all()
