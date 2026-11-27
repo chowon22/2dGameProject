@@ -311,10 +311,10 @@ def update():
             if SPEED_LO <= speed <= SPEED_HI:
                 good += abs(d)
         slosh += abs(d)
-        if slosh >= SLOSH_STEP:   # 반 바퀴 저을 때마다 출렁 (빨리 저을수록 크게, 세 가지 소리를 번갈아)
+        if slosh >= SLOSH_STEP:   # 반 바퀴 저을 때마다 출렁 (세 가지 소리를 번갈아, 길게 겹쳐 끊김 없이)
             slosh = 0.0
             slosh_i = (slosh_i + 1) % 3
-            sound.sfx(f'stir_{slosh_i}', min(1.0, 0.45 + 0.35 * speed))
+            sound.sfx(f'stir_{slosh_i}', min(0.9, 0.6 + 0.15 * speed))   # 크기는 거의 일정하게 (차분하게)
         spill_t -= dt
         if speed > SPEED_HI and spill_t <= 0:   # 너무 빠르면 물감이 넘쳐 튄다
             spill_t = SPILL_GAP

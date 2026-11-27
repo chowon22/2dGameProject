@@ -308,31 +308,50 @@ def sfx_all(only=None):
     S['lose'] = reverb(mix(*[np.concatenate([np.zeros(int(i * 0.28 * sr)), music_box(midi(n), 1.4, sr, 0.7)])
                              for i, n in enumerate(('E5', 'C5', 'A4', 'E4'))],
                            np.concatenate([np.zeros(int(0.3 * sr)), pad([midi('A3'), midi('C4'), midi('E4')], 1.9, sr, 0.45)])), sr, 1.5, 0.3)
-    # ---- 잉크 섞기: 그릇 속 물감을 젓는 소리. 액체 소리는 아주 작은 거품이 잔뜩 터지는 소리라서
-    #      (거품 하나 = 음이 살짝 올라가며 금방 사라지는 사인, 작을수록 높고 작다) 거품 구름 + 낮게 출렁이는 물결.
-    #      한 번 휘젓는 길이 0.5초, 세 가지를 번갈아 튼다
+    # ---- 잉크 섞기: 걸쭉한 물감을 천천히 젓는 ASMR 같은 소리.
+    #      - 끈적한 거품: 낮고 둥근 '꾸룩' (음이 천천히 올라가고 오래 울린다), 몇 개만
+    #      - 질척한 소용돌이: 낮은 잡음을 좁은 대역이 천천히 오르내리며 훑는다 (숟가락이 물감을 가르는 결)
+    #      - 끈적임 결: 아주 작게 톡톡 들러붙었다 떨어지는 소리 (가까이서 듣는 느낌)
+    #      높은 소리는 깎아 따뜻하게. 한 번 휘젓는 길이 0.9초, 세 가지를 번갈아
     for i in range(3):
         reseed(f'stir_{i}')
-        d = 0.5
+        d = 0.9
         tt = t(d)
-        swell = np.sin(np.pi * np.clip(tt / d, 0, 1)) ** 1.5                    # 휘저을 때 커졌다 잦아든다
-        slosh = filt(noise(d, sr), sr, 60, 420, soft=2.0) * swell * (1 + 0.4 * np.sin(2 * np.pi * rng.uniform(3, 5) * tt))
-        out = slosh * 0.55
-        n = int(rng.integers(34, 46))
-        for _ in range(n):
-            # 출렁임이 클 때 거품이 많이 생긴다
-            at = d * np.clip(0.5 + 0.28 * rng.standard_normal(), 0.02, 0.9)
-            f0 = float(np.exp(rng.uniform(np.log(380), np.log(1700))))
-            tau = float(np.clip(9.0 / f0, 0.004, 0.022))
-            bd = tau * 5
+        swell = np.sin(np.pi * np.clip(tt / d, 0, 1)) ** 2.2
+        # 질척한 소용돌이: 대역 가운데가 천천히 오르내린다 (짧은 조각마다 다른 대역으로 걸러 이어 붙인다)
+        raw = noise(d, sr)
+        squish = np.zeros_like(raw)
+        hop = int(0.03 * sr)
+        win = np.hanning(hop * 2)
+        phase0 = rng.uniform(0, 6)
+        for s0 in range(0, len(raw) - 2 * hop, hop):
+            u = s0 / len(raw)
+            fc = 230 + 140 * np.sin(2 * np.pi * 1.6 * u + phase0)
+            seg = filt(raw[s0:s0 + 2 * hop], sr, fc * 0.6, fc * 1.6, soft=2.2)
+            squish[s0:s0 + 2 * hop] += seg * win
+        out = squish * swell * 0.6
+        # 끈적한 거품
+        for _ in range(int(rng.integers(7, 11))):
+            at = d * np.clip(0.48 + 0.22 * rng.standard_normal(), 0.08, 0.8)
+            f0 = float(np.exp(rng.uniform(np.log(200), np.log(600))))
+            tau = float(np.clip(16.0 / f0, 0.03, 0.08))
+            bd = tau * 4
             bt = t(bd)
-            f = f0 * (1 + 0.9 * bt / bd)                                         # 터지며 음이 올라간다
-            bub = np.sin(2 * np.pi * np.cumsum(f) / sr) * np.exp(-bt / tau) * np.minimum(1, bt / 0.0006)
-            amp = (f0 / 380) ** -0.55 * rng.uniform(0.35, 1.0)
+            f = f0 * (1 + 0.45 * bt / bd)                                        # 천천히 올라가는 '꾸룩'
+            bub = np.sin(2 * np.pi * np.cumsum(f) / sr) * np.exp(-bt / tau) * np.minimum(1, bt / 0.004)
             s0 = int(at * sr)
-            seg = bub[:max(0, len(out) - s0)] * amp * 0.5
+            seg = bub[:max(0, len(out) - s0)] * rng.uniform(0.35, 0.7)
             out[s0:s0 + len(seg)] += seg
-        S[f'stir_{i}'] = reverb(out, sr, 0.35, 0.12)
+        # 끈적임 결: 아주 작은 톡톡
+        for _ in range(int(rng.integers(10, 16))):
+            at = d * np.clip(0.5 + 0.25 * rng.standard_normal(), 0.05, 0.92)
+            ct = t(0.008)
+            tick = filt(noise(0.008, sr), sr, 2500, 7000) * np.exp(-ct / 0.0018) * rng.uniform(0.1, 0.22)
+            s0 = int(at * sr)
+            seg = tick[:max(0, len(out) - s0)]
+            out[s0:s0 + len(seg)] += seg
+        out = filt(out, sr, 70, 4500, soft=1.2)                                  # 따뜻하게
+        S[f'stir_{i}'] = reverb(out, sr, 0.9, 0.22)
     for name, x in S.items():
         if only and name not in only:
             continue
@@ -344,7 +363,7 @@ LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
     'deny': 0.42, 'save': 0.5, 'confirm': 0.55, 'delete': 0.42,
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
-    'stir_0': 0.34, 'stir_1': 0.34, 'stir_2': 0.34,
+    'stir_0': 0.3, 'stir_1': 0.3, 'stir_2': 0.3,
     'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'win': 0.8, 'lose': 0.7,
 }
 
