@@ -72,6 +72,8 @@ WARN = (226, 120, 40)                      # 힘 모으기 예고 글씨 색
 STATUS_COLORS = {'bind': (80, 150, 80), 'burn': (214, 96, 60), 'weak': (110, 120, 200)}
 LUNGE = 0.42                               # 상대 쪽으로 다가가는 정도
 FADE_IN = 0.3
+DRAWN_STATUSES = ('bind', 'burn')         # 글씨 대신 몸에 겹쳐 그리는 상태 이상 (image/status, tools/gen_status.py)
+BURN_FRAMES, BURN_FPS = 4, 8               # 화상 불꽃 그림 수, 1초에 넘기는 수
 HURT_MIN = stats.HURT_MIN                  # 쓰러질 때 여기서부터 사라진다
 HIT_FLASH = 0.3                            # 맞는 순간 흔들리며 흐려지는 시간
 HP_BAR_W, HP_BAR_H = 84, 12                # 발밑 체력바 크기
@@ -755,6 +757,30 @@ def draw_hp_bar(cx, cy, frac):
     draw_rectangle(x1, y1, x2, y2, *INK, filled=False)
 
 
+def status_box(v):
+    """상태 이상 그림을 겹칠 자리: (발 x, 발 y, 너비, 키). 보스 부위처럼 몸이 없으면 None (글씨로)."""
+    if 'part' in v:
+        return None
+    dx, dy = offset(v)
+    x, y = v['x'] + dx, v['y'] + dy
+    if v.get('rig'):
+        h = v['rig'].h
+    elif v.get('img'):
+        h = v['img'].h * v['k']
+    else:
+        return None
+    h = max(60.0, h * 1.12)
+    return x, y, h * 0.8, h
+
+
+def draw_status(img, box, alpha, squeeze=0.0):
+    """상태 이상 그림(도화지 = 유닛 한 명, 아래가 발)을 유닛 크기에 맞춰. 유닛이 흐려져도 알아보게 너무 옅어지지는 않는다."""
+    x, y, w, h = box
+    img.opacify(max(alpha, 0.75))
+    img.draw(x, y - 8 * h / 200 + h / 2, w * (1 - squeeze), h)
+    img.opacify(1)
+
+
 def draw_fighter(v):
     f = v['f']
     a = opacity(v)
@@ -775,6 +801,10 @@ def draw_fighter(v):
         image('draw', 'spot_on.png').draw(x, y)
     elif actor and mode == 'attack' and valid_pick(actor, v):   # 칠 수 있는 적
         image('draw', 'spot.png').draw(x, y)
+    box = status_box(v)
+    st = f.statuses(battle_state.round) if box else []
+    if box and f.alive and 'bind' in st:   # 묶임: 덩굴 뒤 반쪽은 유닛 뒤에
+        draw_status(image('status', 'bind_back.png'), box, a)
     if 'part' in v:
         pass
     elif 'rig' in v:
@@ -789,8 +819,13 @@ def draw_fighter(v):
         img.composite_draw(0.04 * math.sin(t * 2 + f.slot), 'h', x, y + img.h * k / 2 + 3 * math.sin(t * 2.4 + f.slot),
                            img.w * k, img.h * k)
         img.opacify(1)
-    if 'rig' in v:   # 우리 유닛: 체력바 왼쪽에 역할 마크
-        unit_cards.draw_mark(f.role, x - HP_BAR_W / 2 - 18, y - 18, 30, a)
+    if box and f.alive and 'bind' in st:   # 앞 반쪽은 유닛 앞에 (조였다 풀었다)
+        draw_status(image('status', 'bind_front.png'), box, a, squeeze=0.03 * math.sin(t * 4 + f.slot))
+    if box and f.alive and 'burn' in st:   # 화상: 몸에서 불꽃이 일렁인다
+        frame = int(t * BURN_FPS + f.slot) % BURN_FRAMES
+        draw_status(image('status', f'burn_{frame}.png'), box, a)
+    if 'rig' in v:   # 우리 유닛: 체력바 왼쪽에 역할 마크 (유닛이 흐려져도 마크·글씨는 또렷하게)
+        unit_cards.draw_mark(f.role, x - HP_BAR_W / 2 - 18, y - 18, 30)
     if f.alive:
         draw_hp_bar(x, y - 18, f.hp / f.max_hp)
         elem = stats.ELEMENT_NAMES.get(f.element) if f.element else ''
@@ -820,6 +855,8 @@ def draw_labels(v):
             elif f.defending:
                 words, col = ['수비 중'], GUARD
             for s in f.statuses(battle_state.round):
+                if s in DRAWN_STATUSES and status_box(v):   # 묶임·화상은 그림으로 (draw_fighter)
+                    continue
                 words.append(f'{battle.STATUS_NAMES[s]} {len(f.burn)}' if s == 'burn' and len(f.burn) > 1
                              else battle.STATUS_NAMES[s])
                 col = col or STATUS_COLORS[s]
@@ -830,7 +867,7 @@ def draw_labels(v):
         if f.side == 'ally' and planning():
             p = battle_state.plans.get(f)
             name += ' | ' + (plan_text(p) if p else '행동 전')
-        text.draw(name, x, head + 12, 18, INK if f.side == 'ally' else ENEMY_NAME, 'c', alpha=max(a, 0.6))
+        text.draw(name, x, head + 12, 18, INK if f.side == 'ally' else ENEMY_NAME, 'c')
     if f is actor:
         text.draw('▼', x, head + 36 + 4 * math.sin(t * 5), 24, (214, 160, 52), 'c')
     if hover is v and f.alive:
