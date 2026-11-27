@@ -639,6 +639,37 @@ class ElementEffectTest(unittest.TestCase):
         self.assertTrue(r['killed'])
         self.assertEqual((foe.hp, r['scorch']), (0, 2))                 # 남은 체력만큼만
 
+    def test_fire_scorch_deferred(self):
+        b, hero, (foe,) = self.make('fire', [1])
+        b.defer_scorch = True                                          # 전투 화면: 화상 피해는 잠깐 뒤에
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertTrue(r['scorch_due'])
+        self.assertNotIn('scorch', r)
+        self.assertEqual(foe.hp, 80)                                    # 아직 첫 피해만
+        s = b.scorch(hero, foe)
+        self.assertEqual((s['scorch'], foe.hp), (7, 73))
+        foe.hp = 0
+        self.assertIsNone(b.scorch(hero, foe))                          # 이미 쓰러졌으면 없음
+
+    def test_deferred_scorch_breaks_core(self):
+        b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'fire', 'strength': 0}], [0])
+        b.defer_scorch = True
+        hero, core = b.allies[0], p['chief_core']
+        p['chief_flame'].hp = p['chief_vine'].hp = p['chief_wings'].hp = 0
+        core.hp = 2
+        r = b.execute(b.action(hero, 'attack', core))
+        self.assertTrue(r['killed'])                                    # 첫 피해로 끝났으면 화상은 없다
+        self.assertIsNone(b.scorch(hero, core))
+        b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'fire', 'strength': 0}], [0])
+        b.defer_scorch = True
+        hero, core = b.allies[0], p['chief_core']
+        p['chief_flame'].hp = p['chief_vine'].hp = 0
+        core.hp = 25
+        b.execute(b.action(hero, 'attack', core))
+        s = b.scorch(hero, core)                                        # 화상 피해로 핵이 쓰러지면 남은 부위도 무너진다
+        self.assertTrue(s['killed'])
+        self.assertEqual(s['fallen'], [p['chief_wings']])
+
     def test_enemy_element_has_no_effect(self):
         b, hero, (foe,) = self.make(None, [1])
         foe.element, foe.atk = 'fire', 10

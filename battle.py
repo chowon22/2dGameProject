@@ -46,7 +46,8 @@
   얼림(풀릴 때까지: 제 차례마다 THAW_CHANCE 로 깨고 움직이고, 못 깨면 그 행동을 못 한다)
 
 원소 효과 (아군이 칠 때만, PRD 5장):
-- 불: 원래 피해를 주고 바로 이어서 화상 피해(공격력 x BURN_RATE)가 한 번 더
+- 불: 원래 피해를 주고 이어서 화상 피해(공격력 x BURN_RATE)가 한 번 더.
+  defer_scorch 가 True 면(전투 화면) 화상 피해는 미뤄 두고(r['scorch_due']) 화면이 잠깐 뒤에 scorch() 로 준다
 - 번개: 징징 두 번. 대상을 치고, 대상 옆 칸(neighbors)의 적 하나를 골라 CHAIN_POWER 로 한 번 더.
   옆에 아무도 없으면 두 번째 징도 대상에게
 - 얼음: 맞히면 FREEZE_CHANCE 로 얼린다
@@ -195,6 +196,7 @@ class Battle:
         self.focus = None                     # 눌러서 고른, 지금 행동을 정하는 아군
         self.end_burns = []                   # 지난 턴 끝에 화상으로 입은 피해 [(유닛, 피해)]
         self.ink = dict(ink) if ink is not None else None   # 지원 치료에 쓸 수 있는 잉크 {색: 양} (None 이면 공짜)
+        self.defer_scorch = False             # 불 원소 화상 피해를 미뤄 두고 scorch() 로 따로 줄지 (전투 화면)
         for c in self.enemies + self.allies:
             if c.core:
                 c.guards = [g for g in self.side(c.side) if g.guard and g.boss == c.boss]
@@ -529,8 +531,8 @@ class Battle:
 
     def hit(self, f, t, skill, power=None):
         """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'statuses', 'fallen', 'sunk', 'scorch'}.
-        statuses: 새로 건 상태 이상 ('bind' / 'burn' / 'weak' / 'freeze'). scorch: 불 원소가 바로 이어 준 화상 피해.
-        power: 스킬 배율 대신 (번개 두 번째 징)."""
+        statuses: 새로 건 상태 이상 ('bind' / 'burn' / 'weak' / 'freeze'). scorch: 불 원소가 이어 준 화상 피해
+        (defer_scorch 면 대신 scorch_due: True, 나중에 scorch(f, t) 로). power: 스킬 배율 대신 (번개 두 번째 징)."""
         dmg = self.damage(f, t, skill, power)
         before = t.hp
         t.hp = max(0, t.hp - dmg)
@@ -541,15 +543,16 @@ class Battle:
             old = f.hp
             f.hp = min(f.max_hp, f.hp + gain)
             r['drained'] = f.hp - old
-        if t.alive and self.effect(f) == 'fire':   # 불: 바로 이어서 화상 피해
-            r['scorch'] = min(t.hp, max(1, round(f.atk * BURN_RATE)))
-            t.hp -= r['scorch']
-            r['killed'] = not t.alive
+        if t.alive and self.effect(f) == 'fire':   # 불: 이어서 화상 피해 (화면은 잠깐 뒤에)
+            if self.defer_scorch:
+                r['scorch_due'] = True
+            else:
+                r['scorch'] = self.burn_hp(f, t)
+                r['killed'] = not t.alive
         if t.alive and self.effect(f) == 'ice' and not t.frozen and self.rng.random() < FREEZE_CHANCE:
             t.frozen = True
             r['statuses'].append('freeze')
-        if t.stack is not None and not t.alive:   # 탑 칸이 쓰러지면 위 칸들이 내려앉는다
-            r['sunk'] = self.sink(t)
+        r['sunk'] = self.sink(t) if t.stack is not None and not t.alive else []   # 탑 칸이 쓰러지면 위 칸들이 내려앉는다
         sk = SKILLS[skill]
         if t.alive:
             if sk.get('bind'):
@@ -562,12 +565,32 @@ class Battle:
             if sk.get('weak'):
                 t.weak = self.round + 1
                 r['statuses'].append('weak')
-        if t.core and not t.alive:   # 핵이 쓰러지면 보스가 무너진다
+        r['fallen'] = self.collapse(t)
+        return r
+
+    def burn_hp(self, f, t):
+        """불 원소 화상 피해를 t 에게 (남은 체력만큼까지). 깎은 양."""
+        n = min(t.hp, max(1, round(f.atk * BURN_RATE)))
+        t.hp -= n
+        return n
+
+    def scorch(self, f, t):
+        """미뤄 둔 불 원소 화상 피해 (defer_scorch). {'target', 'scorch', 'killed', 'sunk', 'fallen'}, t 가 이미 쓰러졌으면 None."""
+        if not t.alive:
+            return None
+        n = self.burn_hp(f, t)
+        return {'target': t, 'scorch': n, 'killed': not t.alive,
+                'sunk': self.sink(t) if t.stack is not None and not t.alive else [], 'fallen': self.collapse(t)}
+
+    def collapse(self, t):
+        """핵 t 가 쓰러졌으면 보스의 남은 부위도 무너진다. 무너진 부위들."""
+        out = []
+        if t.core and not t.alive:
             for p in self.side(t.side):
                 if p.boss == t.boss and p.alive:
                     p.hp = 0
-                    r['fallen'].append(p)
-        return r
+                    out.append(p)
+        return out
 
     def end_round(self):
         """턴을 끝낸다: 화상 피해를 주고 다음 턴 고르기로. 화상으로 입은 피해 [(유닛, 피해)] 를 돌려준다."""
