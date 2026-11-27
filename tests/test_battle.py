@@ -54,6 +54,9 @@ class StatsTest(unittest.TestCase):
             self.assertGreater(stats.element_mul(e(a), e(d)), 1, (a, d))
             self.assertLess(stats.element_mul(e(d), e(a)), 1, (d, a))
         self.assertEqual(stats.unit_stats({'frame': 'melee', 'counts': {'black': 100, 'cyan': 400}})['element'], 'ice')
+        st = lambda n: stats.unit_stats({'frame': 'melee', 'counts': {'black': 100, 'red': n * 50},
+                                         'ink': {'black': 2, 'red': n}})['strength']   # 원소 색 잉크 1 = 1%
+        self.assertEqual((st(1), st(50), st(100), st(250)), (0.01, 0.5, 1.0, 1.0))
         weak = {'element': 'fire', 'strength': 0.0}
         self.assertLess(stats.element_mul(weak, grass), stats.element_mul(fire, grass))   # 많이 칠할수록 세게
 
