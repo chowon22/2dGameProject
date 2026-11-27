@@ -46,7 +46,7 @@ BOWL_RX, BOWL_RY = 150, 46
 BOWL_IMG_DY = 125 - 70                         # 그릇 이미지 가운데 = 입구 가운데보다 이만큼 아래 (이미지 h 250, 입구 y 70)
 AMOUNT_Y = 92                                  # 양 줄
 INK_X, INK_TOP, INK_STEP = 66, 400, 40         # 왼쪽 남은 잉크
-BLOBS = 8                                      # 소용돌이 물감 방울 수
+SWIRL_DOTS = 34                                # 소용돌이 팔 하나를 이루는 물감 점 수 (두 색이 팔 하나씩)
 STIR_MIN_R, STIR_MAX_R = 18, BOWL_RX + 60      # 그릇 가운데에서 이만큼 사이를 돌려야 저어진다
 DONE_TIME = 1.4                                # 다 섞인 뒤 고르기로 돌아갈 때까지
 SPEED_LO, SPEED_HI, SPEED_MAX = 1.0, 2.0, 3.0  # 알맞은 젓기 빠르기 (초당 바퀴), 속도 막대 끝
@@ -374,26 +374,35 @@ def draw_bowl():
     k = 1.0 if phase == 'done' else (progress() if phase == 'stir' else 0.0)
     liquid = image('mix', 'liquid.png')
     full = amount > 0 or phase != 'pick'
-    start = lerp(lerp(a, b, 0.5), (255, 255, 255), 0.35)   # 아직 안 섞인 물: 두 색 반반을 옅게
+    start = lerp(lerp(a, b, 0.5), (252, 246, 236), 0.62)   # 아직 안 섞인 물: 두 색 반반을 아주 옅게 (크림빛)
     base = lerp(start, goal, k ** 0.7) if full else (236, 230, 240)
     bowl = image('mix', 'bowl.png')
     bowl.draw(BOWL_X, BOWL_Y - BOWL_IMG_DY)
     tinted(liquid, base, BOWL_X, BOWL_Y, liquid.w - 10, liquid.h - 6, 0.95 if full else 0.6)
     if full:
-        blob = image('mix', 'blob.png')
-        for i in range(BLOBS):
-            # 두 색 방울이 번갈아 돌며, 섞일수록 가운데로 모이고 색이 같아지며 옅어진다
-            ang = swirl * (1.0 + 0.25 * (i % 3)) + i / BLOBS * 2 * math.pi
-            r = (0.25 + 0.55 * ((i * 37) % 10) / 10) * (1 - 0.4 * k)
-            col = lerp(a if i % 2 == 0 else b, goal, k)
-            size = 1.4 - 0.4 * k
-            tinted(blob, col, BOWL_X + math.cos(ang) * BOWL_RX * r, BOWL_Y + math.sin(ang) * BOWL_RY * r,
-                   blob.w * size, blob.h * size * 0.7, 0.9 * (1 - k) + 0.1, rot=ang * 0.3)
+        draw_swirl(a, b, goal, k)
     if phase == 'stir':
         ring = image('mix', 'ring.png')
         ring.opacify(0.35 + 0.25 * math.sin(t * 4) if not stirring else 0.2)
-        ring.composite_draw(swirl * 0.2, '', BOWL_X, BOWL_Y, ring.w, ring.h)
+        ring.draw(BOWL_X, BOWL_Y)
         ring.opacify(1)
+
+
+def draw_swirl(a, b, goal, k):
+    """두 색이 가운데에서 바깥으로 감기는 소용돌이 팔 둘 (부드러운 점을 이어 그린 띠).
+    그릇 입구처럼 납작하게 눌러 그리고, 섞일수록 더 감기며 색이 같아지고 옅어진다."""
+    dot = image('mix', 'dot.png')
+    twist = 2.4 + 3.0 * k
+    alpha = 0.55 * (1 - k) + 0.06   # 점이 겹쳐 진해지므로 하나는 옅게
+    for arm, col in enumerate((a, b)):
+        col = lerp(col, goal, k)
+        for i in range(SWIRL_DOTS):
+            u = i / (SWIRL_DOTS - 1)                      # 0 가운데 → 1 바깥
+            r = 0.1 + 0.72 * u
+            ang = swirl + arm * math.pi + u * twist
+            size = 16 + 22 * math.sin(math.pi * (0.15 + 0.7 * u))   # 띠 가운데가 굵고 양 끝은 가늘게
+            tinted(dot, col, BOWL_X + math.cos(ang) * BOWL_RX * r, BOWL_Y + math.sin(ang) * BOWL_RY * r,
+                   size, size * BOWL_RY / BOWL_RX * 1.5, alpha)
 
 
 def draw_amount():

@@ -4,7 +4,7 @@
 - prepare/ink_yellow·cyan·magenta.png: 잉크병 (gen_prepare.ink_icon 과 같은 그림)
 - mix/recipe.png, recipe_on.png: 섞을 잉크 고르는 쪽지 (고르면 노랗게)
 - mix/bowl.png: 잉크를 젓는 그릇 (안쪽은 비어 있어 아래에 그린 물감이 보인다)
-- mix/liquid.png: 그릇 안 물감 (흰색, 그릴 때 색을 곱한다), mix/blob.png: 물감 방울 (흰색)
+- mix/liquid.png: 그릇 안 물감 (흰색, 그릴 때 색을 곱한다), mix/dot.png: 소용돌이 물감 점 (흰색, 가장자리가 부드러운 동그라미)
 - mix/ring.png: 저을 자리를 알려 주는 점선 원
 - mix/button_*.png: 섞기, 양 고르기 버튼
 
@@ -72,10 +72,17 @@ def liquid():
     return sh.result()
 
 
-def blob():
-    sh = Sheet(64, 40, seed=1430)
-    sh.wash(32, 20, 26, 14, (255, 255, 255), alpha=255, layers=3, blur=2, wobble=0.2)
-    return sh.result()
+def dot():
+    """부드러운 흰 동그라미: 가운데는 진하고 가장자리로 갈수록 스르르 옅어진다."""
+    import numpy as np
+    from PIL import Image
+    n = 48
+    yy, xx = np.mgrid[0:n, 0:n]
+    d = np.hypot(xx + 0.5 - n / 2, yy + 0.5 - n / 2) / (n / 2)
+    k = np.clip((1 - d) / 0.45, 0, 1)
+    a = (k * k * (3 - 2 * k) * 255).astype(np.uint8)
+    rgba = np.dstack([np.full((n, n), 255, np.uint8)] * 3 + [a])
+    return Image.fromarray(rgba, 'RGBA')
 
 
 def ring():
@@ -105,7 +112,7 @@ def main():
     save(recipe(True), 'recipe_on.png')
     save(bowl(), 'bowl.png')
     save(liquid(), 'liquid.png')
-    save(blob(), 'blob.png')
+    save(dot(), 'dot.png')
     save(ring(), 'ring.png')
     for i, (name, label, tint, size, fs) in enumerate(BUTTONS):
         for hover in (False, True):
