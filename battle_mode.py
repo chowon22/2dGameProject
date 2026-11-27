@@ -34,6 +34,7 @@ import game_framework
 import painter
 import prepare_mode
 import save_data
+import settings
 import sound
 import stages
 import stats
@@ -74,6 +75,11 @@ SHARE_TIME = 0.7                           # 생명 나눔 연출 시간
 CHARGE_TIME = 0.8                          # 힘 모으기 연출 시간
 WARN = (226, 120, 40)                      # 힘 모으기 예고 글씨 색
 STATUS_COLORS = {'bind': (80, 150, 80), 'burn': (214, 96, 60), 'weak': (110, 120, 200), 'freeze': (70, 160, 215)}
+TEMPO = 0.75                               # 기본 빠르기 (속도 x1 = 예전 빠르기의 이만큼). 속도 버튼 배율을 곱한다
+ACTION_PAUSE = 0.35                        # 행동 하나가 끝나고 다음 행동까지 쉬는 틈
+SCORCH_DELAY = 0.45                        # 불: 첫 피해 뒤 화상 피해까지 (잠깐 쉬었다가 타는 소리와 함께)
+SCORCH_TAIL = 0.45                         # 화상 피해 뒤 그 행동이 끝날 때까지
+SCORCH_SHOW = 0.7                          # 화상 피해 때 몸에서 불꽃이 일렁이는 시간
 ELEM_MARK = 30                             # 체력바 옆 원소 마크 크기
 ZAP_COLOR = (225, 180, 30)                 # 번개 두 번째 징 글씨
 ICE_TINT = (165, 215, 255)                 # 언 몸: 푸르스름하게
@@ -105,6 +111,8 @@ queue = []                                 # 이번 턴 남은 행동 (battle.qu
 mode = None                                # 고르는 중: None / 'move' / 'skill' / 'attack' / 'support'
 skill = 'basic'                            # 'attack' 모드에서 쓸 것: 'basic' 이면 공격(평타), 아니면 그 스킬
 popups = []                                # [글씨, x, y, 남은 시간, 색]
+gap = 0.0                                  # 행동 사이 쉬는 틈 남은 시간 (끝나면 다음 행동)
+scorch_fx = {}                             # 화상 피해를 막 받은 유닛 → 불꽃이 일렁일 남은 시간
 splashes = []                              # 누른 자리에 튄 물감
 action_buttons = {}
 skill_buttons = []
@@ -260,11 +268,14 @@ AREA_SOUND = {'splash': 'splash', 'flame_wave': 'burn', 'stomp': 'sink', 'burst'
 
 def init():
     global battle_state, anim, queue, mode, skill, popups, end_button, result, reward, gained, hover, hover_slot, hover_boss, t, bg
-    global action_buttons, skill_buttons, bottom_buttons
+    global action_buttons, skill_buttons, bottom_buttons, gap
     bg = {name: image('prepare', name + '.png') for name in ('sky', 'far', 'mid', 'ground', 'shadow')}
     allies, enemies = make_views()
     battle_state = battle.Battle(allies, enemies, ink=save_data.ink_left(save_data.current))   # 지원 치료에 쓸 잉크
+    battle_state.defer_scorch = True           # 불 원소 화상 피해는 잠깐 뒤에 (do_scorch)
     anim, queue, mode, skill, popups = None, [], None, 'basic', []
+    gap = 0.0
+    scorch_fx.clear()
     splashes.clear()
     action_buttons = {k: Button(0, ACTION_Y, f'button_{k}.png', f'button_{k}_hover.png',
                                 (lambda k=k: choose(k)), i * 0.3, 'world') for i, k in enumerate(ACTIONS)}
@@ -272,6 +283,8 @@ def init():
     bottom_buttons = {'undo': Button(730, 52, 'button_undo.png', 'button_undo_hover.png', undo, 0.8, 'world'),
                       'skip': Button(930, 52, 'button_skip.png', 'button_skip_hover.png', skip, 0.0, 'world'),
                       'flee': Button(1130, 52, 'button_flee.png', 'button_flee_hover.png', leave, 0.4, 'world'),
+                      'speed': Button(270, 52, 'button_skill_blank.png', 'button_skill_blank_hover.png', next_speed,
+                                      0.6, 'world'),
                       'settings': Button(95, 52, 'button_settings.png', 'button_settings_hover.png', open_settings,
                                          1.2, 'common')}
     end_button = Button(W / 2, 300, 'button_return.png', 'button_return_hover.png', leave, 0.0, 'world')
@@ -339,8 +352,24 @@ def visible_buttons():
             out.append(bottom_buttons['undo'])
     if not result:
         out.append(bottom_buttons['flee'])
+        out.append(bottom_buttons['speed'])
         out.append(bottom_buttons['settings'])
     return out
+
+
+def speed():
+    """지금 전투 속도 배율 (속도 버튼으로 고른 설정 값)."""
+    return settings.BATTLE_SPEEDS[settings.get('battle_speed')]
+
+
+def next_speed():
+    """속도 버튼: x1 → x1.5 → x2 → x1 … (설정에 저장해 다음 전투도 그대로)."""
+    settings.set('battle_speed', (settings.get('battle_speed') + 1) % len(settings.BATTLE_SPEEDS))
+    settings.save()
+
+
+def speed_text():
+    return f'속도 x{speed():g}'
 
 
 def choose(kind):
@@ -568,7 +597,7 @@ def start(a):
                 'defend': (DEFEND_TIME, 0.0), 'taunt': (TAUNT_TIME, 0.0), 'share': (SHARE_TIME, SHARE_TIME * 0.5),
                 'charge': (CHARGE_TIME, CHARGE_TIME * 0.5)}.get(kind, (ACT_TIME, HIT_AT))
     anim = {'kind': kind, 'act': a, 'actor': f, 'target': a['target'], 't': 0.0, 'done': False,
-            'dur': dur, 'hit': hit}
+            'dur': dur, 'hit': hit, 'later': []}   # later: [때, 할 일] 맞은 뒤 이어지는 것 (불 화상 피해)
     snd = {'attack': 'swing', 'enemy': 'swing', 'shoot': 'shoot', 'move': 'move', 'taunt': 'taunt',
            'charge': 'charge'}.get(kind)   # 맞는 소리·수비 소리는 apply_hit 에서
     if snd:
@@ -635,6 +664,10 @@ def apply_hit():
         sound.sfx('support')
         return
     show_hit(a, r)
+    if r.get('scorch_due') and not r['killed']:   # 불: 잠깐 쉬었다가 화상 피해
+        f, tgt = a['actor'], r['target']
+        a['later'].append([a['t'] + SCORCH_DELAY, lambda: do_scorch(f, tgt)])
+        a['end'] = max(a.get('end', a['dur']), a['t'] + SCORCH_DELAY + SCORCH_TAIL)   # 몸짓(dur)은 그대로, 끝만 늦춘다
     if r.get('chain'):   # 번개 두 번째 징 (옆 칸 적, 없으면 같은 대상)
         show_hit(a, r['chain'], chain=True)
 
@@ -650,9 +683,6 @@ def show_hit(a, r, chain=False):
         popups.append([f'-{r["dmg"]}', tv['x'], tv['y'] + 110, 1.0, (210, 70, 80)])
     if a['actor'].side == 'ally' and a['actor'].element == 'lightning':
         sound.sfx('zap')                  # 징징 (두 번 울리는 소리 하나)
-    if r.get('scorch'):   # 불: 바로 이어서 화상 피해
-        popups.append([f'-{r["scorch"]} 화상', tv['x'], tv['y'] + 80, 1.2, STATUS_COLORS['burn']])
-        sound.sfx('burn')
     if r.get('drained'):   # 흡혈: 친 유닛 머리 위에 회복
         av = view_of(a['actor'])
         popups.append([f'+{r["drained"]}  흡혈', av['x'], av['y'] + 120, 1.2, (70, 150, 100)])
@@ -684,6 +714,29 @@ def show_hit(a, r, chain=False):
         popups.append(['붕괴', pv['x'], pv['y'] + 140, 1.2, SOFT])
         collect(p, pv)
     if r.get('sunk'):   # 탑 위 칸들이 내려앉는다 (update_tower 가 떨어뜨린다)
+        popups.append(['탑 내려앉음', tv['x'], tv['y'] + 200, 1.4, SOFT])
+        sound.sfx('sink')
+
+
+def do_scorch(f, tgt):
+    """불 원소 화상 피해 (첫 피해 SCORCH_DELAY 뒤): 타는 소리, 몸에서 불꽃, 피해 글씨. 쓰러지면 잉크·무너짐까지."""
+    r = battle_state.scorch(f, tgt)
+    if not r:
+        return
+    tv = view_of(tgt)
+    tv['shake'] = HIT_FLASH
+    scorch_fx[tgt] = SCORCH_SHOW
+    popups.append([f'-{r["scorch"]} 화상', tv['x'], tv['y'] + 110, 1.2, STATUS_COLORS['burn']])
+    sound.sfx('burn')
+    if tgt.side == 'enemy' and r['killed']:
+        if 'part' in tv:
+            sound.sfx('break')
+        collect(tgt, tv)
+    for p in r['fallen']:
+        pv = view_of(p)
+        popups.append(['붕괴', pv['x'], pv['y'] + 140, 1.2, SOFT])
+        collect(p, pv)
+    if r['sunk']:
         popups.append(['탑 내려앉음', tv['x'], tv['y'] + 200, 1.4, SOFT])
         sound.sfx('sink')
 
@@ -747,9 +800,10 @@ def handle_events():
 
 
 def update():
-    global t, anim, popups
+    global t, anim, popups, gap
     dt = game_framework.frame_time
     t += dt
+    bt = dt * TEMPO * speed()   # 전투 시간: 행동 연출·글씨·흔들림은 속도 버튼만큼 (붓자국·버튼은 그대로)
     for b in visible_buttons() + [end_button]:
         b.update()
     for s in splashes:
@@ -757,21 +811,32 @@ def update():
     splashes[:] = [s for s in splashes if not s.done][-12:]
     title_mode.trail.update()
     for v in views:
-        v['shake'] = max(0.0, v.get('shake', 0.0) - dt)
+        v['shake'] = max(0.0, v.get('shake', 0.0) - bt)
         if not v['f'].alive:
-            v['dead_t'] += dt
-    update_tower(dt)
+            v['dead_t'] += bt
+    for f in list(scorch_fx):
+        scorch_fx[f] -= bt
+        if scorch_fx[f] <= 0:
+            del scorch_fx[f]
+    update_tower(bt)
     for p in popups:
-        p[2] += 40 * dt
-        p[3] -= dt
+        p[2] += 40 * bt
+        p[3] -= bt
     popups = [p for p in popups if p[3] > 0]
     if anim:
-        anim['t'] += dt
+        anim['t'] += bt
         if anim['t'] >= anim['hit'] and not anim['done']:
             anim['done'] = True
             apply_hit()
-        if anim['t'] >= anim['dur']:
+        for job in [j for j in anim['later'] if anim['t'] >= j[0]]:   # 맞은 뒤 이어지는 것 (불 화상 피해)
+            anim['later'].remove(job)
+            job[1]()
+        if anim['t'] >= anim.get('end', anim['dur']):
             anim = None
+            gap = ACTION_PAUSE          # 잠깐 쉬었다가 다음 행동
+    elif gap > 0:
+        gap -= bt
+        if gap <= 0:
             after_action()
 
 
@@ -852,7 +917,7 @@ def status_box(v):
 
 def body_tint(f, st):
     """상태 이상으로 물든 몸 색: 화상 주황빛, 얼림 푸르스름 (없으면 None)."""
-    if 'burn' in st:
+    if 'burn' in st or f in scorch_fx:
         return burn_tint(f)
     if 'freeze' in st:
         return ICE_TINT
@@ -899,7 +964,7 @@ def draw_fighter(v):
         if v['rig']:
             tint = body_tint(f, st)
             if anim and anim['actor'] is f and anim['kind'] in ('attack', 'shoot'):
-                v['rig'].draw(x, y, anim['kind'], anim['t'] / anim['dur'], a, tint)
+                v['rig'].draw(x, y, anim['kind'], min(1.0, anim['t'] / anim['dur']), a, tint)
             else:
                 v['rig'].draw(x, y, 'idle', t * 2 + f.slot, a, tint)
     else:
@@ -915,7 +980,7 @@ def draw_fighter(v):
             SDL_SetTextureColorMod(img.texture, 255, 255, 255)
     if box and f.alive and 'bind' in st:   # 앞 반쪽은 유닛 앞에 (조였다 풀었다)
         draw_status(image('status', 'bind_front.png'), box, a, squeeze=0.03 * math.sin(t * 4 + f.slot))
-    if box and f.alive and 'burn' in st:   # 화상: 몸에서 불꽃이 일렁인다
+    if box and f.alive and ('burn' in st or f in scorch_fx):   # 화상: 몸에서 불꽃이 일렁인다 (불 원소 화상 피해 때도 잠깐)
         frame = int(t * BURN_FPS + f.slot) % BURN_FRAMES
         draw_status(image('status', f'burn_{frame}.png'), box, a)
     if 'rig' in v:   # 우리 유닛: 체력바 왼쪽에 역할 마크 (유닛이 흐려져도 마크·글씨는 또렷하게)
@@ -1295,6 +1360,8 @@ def draw_scene():
         b.draw()
         if getattr(b, 'skill', None):
             text.draw(skill_name(b.skill), b.x, b.y, 26, INK, 'c')
+        elif b is bottom_buttons['speed']:
+            text.draw(speed_text(), b.x, b.y, 26, INK, 'c')
     draw_result()
     for s in splashes:
         s.draw()
