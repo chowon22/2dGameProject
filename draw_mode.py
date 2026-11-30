@@ -242,7 +242,7 @@ def pick_tool(name):
 
 def pick_frame(fid):
     global frame_id
-    sound.sfx('select')
+    sound.sfx('frame')
     if fid != frame_id:
         frame_id = fid
         build_sheets()
@@ -261,7 +261,7 @@ def pick_preset(unit):
     if unit.get('frame') not in frames.IDS:
         say('그림 파일 없음')
         return
-    sound.sfx('page')   # 종이에 그림을 올린다
+    sound.sfx('page', 0.45)   # 종이에 그림을 올린다 (작게)
     frame_id = unit['frame']
     body = unit.get('body', 'medium') if unit.get('body') in frames.BODIES else 'medium'
     build_sheets(keep=False)

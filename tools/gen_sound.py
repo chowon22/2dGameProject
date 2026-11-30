@@ -251,6 +251,13 @@ def sfx_all(only=None):
                                 for i, n in enumerate(('C5', 'E5', 'G5', 'C6'))]), sr, 0.9, 0.2)
     S['select'] = marimba(midi('E5'), 0.35, sr, 0.7)
     S['place'] = mix(sweep(380, 760, 0.07, sr) * np.exp(-t(0.07) / 0.03), tick * 0.3) * 0.7
+    # 틀 고르기: 나무 틀을 책상에 살짝 내려놓는 '톡' (낮은 몸통 + 나무 울림 두 개, 아주 짧게, 끝에 펠트 스침)
+    reseed('frame')
+    ft = t(0.16)
+    S['frame'] = (0.9 * np.sin(2 * np.pi * 190 * ft) * np.exp(-ft / 0.035)
+                  + 0.6 * np.sin(2 * np.pi * 540 * ft) * np.exp(-ft / 0.022)
+                  + 0.25 * np.sin(2 * np.pi * 1390 * ft) * np.exp(-ft / 0.009)
+                  + 0.15 * filt(noise(0.16, sr), sr, 300, 2500) * np.exp(-ft / 0.012)) * np.minimum(1, ft / 0.0015)
     reseed('page')
     paper = filt(noise(0.2, sr), sr, 1200, 7000)
     S['page'] = paper * (np.exp(-((t(0.2) - 0.04) / 0.025) ** 2) + 0.6 * np.exp(-((t(0.2) - 0.13) / 0.03) ** 2)) * 0.6
@@ -406,7 +413,7 @@ def sfx_all(only=None):
 
 LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
     'click': 0.36, 'drop': 0.28, 'undo': 0.28,
-    'stroke': 0.2, 'page': 0.38, 'select': 0.38, 'place': 0.4,
+    'stroke': 0.2, 'page': 0.38, 'frame': 0.34, 'select': 0.38, 'place': 0.4,
     'deny': 0.42, 'save': 0.5, 'confirm': 0.55, 'delete': 0.42,
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
