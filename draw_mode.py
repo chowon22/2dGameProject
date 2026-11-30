@@ -121,12 +121,12 @@ picked = None           # 지금 종이에 올린 프리셋 id
 preset_first = None     # 프리셋 줄 맨 앞 번호 (None = 가장 최근 것들이 보이게 맨 끝)
 name_box = None         # 이름 칸 (name_field.NameField)
 painting = None         # 붓질 중인 종이 번호
-PENCIL_FULL = 700       # 마우스가 초당 이만큼 움직이면 사각 소리가 가장 크다
-PENCIL_UP, PENCIL_DOWN = 40.0, 14.0   # 크기가 따라가는 빠르기 (커질 땐 바로, 멈추면 조금 남았다 빠진다)
-pencil = None           # 그리는 동안 도는 사각 소리 (sound.Loop)
-pencil_vol = 0.0
-pencil_last = None      # 직전 마우스 자리
-pencil_dist = 0.0       # 이번 프레임에 움직인 거리
+STROKE_FULL = 700       # 마우스가 초당 이만큼 움직이면 쓱 소리가 가장 크다
+STROKE_UP, STROKE_DOWN = 40.0, 14.0   # 크기가 따라가는 빠르기 (커질 땐 바로, 멈추면 조금 남았다 빠진다)
+stroke = None           # 그리는 동안 도는 쓱 소리 (sound.Loop)
+stroke_vol = 0.0
+stroke_last = None      # 직전 마우스 자리
+stroke_dist = 0.0       # 이번 프레임에 움직인 거리
 deleter = None
 toast = None
 t = 0.0
@@ -350,13 +350,13 @@ def init():
 
 
 def finish():
-    stop_pencil()
+    stop_stroke()
     name_box.stop()   # 글자 입력을 끈다 (단축키가 다시 먹게)
     save_data.save_current()
 
 
 def pause():
-    stop_pencil()
+    stop_stroke()
 
 
 def resume():
@@ -412,43 +412,43 @@ def click(mx, my):
     if i is not None:
         painting = i
         sheets[i].paper.begin(*sheets[i].local(mx, my), tool)
-        start_pencil(mx, my)
+        start_stroke(mx, my)
         record(i)
 
 
-def start_pencil(mx, my):
-    """종이에 대면 사각 고리를 튼다 (대는 순간 살짝 들리게)."""
-    global pencil, pencil_vol, pencil_last, pencil_dist
-    stop_pencil()
-    pencil = sound.Loop('pencil')
-    pencil_vol, pencil_last, pencil_dist = 0.35, (mx, my), 0.0
-    pencil.set(pencil_vol)
+def start_stroke(mx, my):
+    """종이에 대면 쓱 고리를 튼다 (대는 순간 살짝 들리게)."""
+    global stroke, stroke_vol, stroke_last, stroke_dist
+    stop_stroke()
+    stroke = sound.Loop('stroke')
+    stroke_vol, stroke_last, stroke_dist = 0.35, (mx, my), 0.0
+    stroke.set(stroke_vol)
 
 
-def drag_pencil(mx, my):
-    global pencil_last, pencil_dist
-    if pencil_last is not None:
-        pencil_dist += math.hypot(mx - pencil_last[0], my - pencil_last[1])
-    pencil_last = (mx, my)
+def drag_stroke(mx, my):
+    global stroke_last, stroke_dist
+    if stroke_last is not None:
+        stroke_dist += math.hypot(mx - stroke_last[0], my - stroke_last[1])
+    stroke_last = (mx, my)
 
 
-def update_pencil(dt):
-    """이번 프레임에 그은 빠르기만큼 사각 크기를 맞춘다: 움직이면 사각사각, 멈추면 조용."""
-    global pencil_vol, pencil_dist
-    if pencil is None or dt <= 0:
+def update_stroke(dt):
+    """이번 프레임에 그은 빠르기만큼 쓱 크기를 맞춘다: 움직이면 쓱쓱, 멈추면 조용."""
+    global stroke_vol, stroke_dist
+    if stroke is None or dt <= 0:
         return
-    target = min(1.0, pencil_dist / dt / PENCIL_FULL) ** 0.6
-    pencil_dist = 0.0
-    k = PENCIL_UP if target > pencil_vol else PENCIL_DOWN
-    pencil_vol += (target - pencil_vol) * min(1.0, dt * k)
-    pencil.set(pencil_vol)
+    target = min(1.0, stroke_dist / dt / STROKE_FULL) ** 0.6
+    stroke_dist = 0.0
+    k = STROKE_UP if target > stroke_vol else STROKE_DOWN
+    stroke_vol += (target - stroke_vol) * min(1.0, dt * k)
+    stroke.set(stroke_vol)
 
 
-def stop_pencil():
-    global pencil
-    if pencil is not None:
-        pencil.stop()
-        pencil = None
+def stop_stroke():
+    global stroke
+    if stroke is not None:
+        stroke.stop()
+        stroke = None
 
 
 def handle_events():
@@ -477,7 +477,7 @@ def handle_events():
             if painting is not None:
                 # 종이 밖으로 나가도 그 종이 가장자리까지는 이어 칠한다 (다른 종이로 넘어가지 않는다)
                 sheets[painting].paper.drag(*sheets[painting].local(mx, my, clamp=True), tool)
-                drag_pencil(mx, my)
+                drag_stroke(mx, my)
         elif event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_LEFT:
             if t > FADE_IN:
                 mx, my = title_mode.to_canvas(event)
@@ -492,14 +492,14 @@ def handle_events():
             if painting is not None:
                 sheets[painting].paper.end()
                 painting = None
-                stop_pencil()
+                stop_stroke()
 
 
 def update():
     global t, toast
     dt = game_framework.frame_time
     t += dt
-    update_pencil(dt)
+    update_stroke(dt)
     name_box.update(dt)
     for b in buttons:
         b.update()
