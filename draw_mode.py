@@ -242,6 +242,7 @@ def pick_tool(name):
 
 def pick_frame(fid):
     global frame_id
+    sound.sfx('select')
     if fid != frame_id:
         frame_id = fid
         build_sheets()
@@ -249,6 +250,7 @@ def pick_frame(fid):
 
 def pick_body(name):
     global body
+    sound.sfx('click')
     if name != body:
         body = name
         build_sheets()
@@ -259,6 +261,7 @@ def pick_preset(unit):
     if unit.get('frame') not in frames.IDS:
         say('그림 파일 없음')
         return
+    sound.sfx('page')   # 종이에 그림을 올린다
     frame_id = unit['frame']
     body = unit.get('body', 'medium') if unit.get('body') in frames.BODIES else 'medium'
     build_sheets(keep=False)
@@ -381,6 +384,7 @@ def click(mx, my):
     for x, d in ((ARROW_L, -MAX_PRESETS), (ARROW_R, MAX_PRESETS)):
         if hit(x, PRESET_Y, 30, 60, mx, my) and arrow_on(d):
             scroll_presets(d)
+            sound.sfx('click')
             return
     gone = deleter.click(preset_cards(), mx, my)
     if gone == 'asked':
