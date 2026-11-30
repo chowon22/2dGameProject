@@ -287,7 +287,22 @@ def sfx_all(only=None):
         drop = np.sin(2 * np.pi * np.cumsum(f0 * (1 + 0.8 * dt_ / 0.025)) / sr) * np.exp(-dt_ / 0.006) * rng.uniform(0.08, 0.18)
         out[at:at + len(drop)] += drop[:len(out) - at]
     S['hit'] = reverb(out, sr, 0.4, 0.12)
-    S['crit'] = mix(S['hit'], np.concatenate([np.zeros(int(0.02 * sr)), bell(midi('A6'), 0.5, sr, 0.35)]))
+    # 상성 유리: 띵(종) 없이 더 크고 묵직한 물감 퍽! (낮은 몸통 한 겹 + 넓게 튀는 물감 + 방울 더)
+    reseed('crit')
+    ct_ = t(0.16)
+    heavy = np.sin(2 * np.pi * np.cumsum(np.interp(ct_, [0, 0.16], [150, 55])) / sr) * np.exp(-ct_ / 0.05) * np.minimum(1, ct_ / 0.002)
+    spray = filt(noise(0.22, sr), sr, 300, 3000) * np.exp(-t(0.22) / 0.06) * np.minimum(1, t(0.22) / 0.003)
+    cout = np.zeros(int(0.4 * sr))
+    cout[:len(out)] += out
+    cout[:len(heavy)] += heavy * 0.8
+    cout[:len(spray)] += spray * 0.45
+    for _ in range(4):   # 더 멀리 튀는 방울
+        at = int(rng.uniform(0.08, 0.28) * sr)
+        f0 = rng.uniform(600, 1100)
+        dt_ = t(0.03)
+        dr = np.sin(2 * np.pi * np.cumsum(f0 * (1 + 0.8 * dt_ / 0.03)) / sr) * np.exp(-dt_ / 0.007) * rng.uniform(0.08, 0.16)
+        cout[at:at + len(dr)] += dr[:len(cout) - at]
+    S['crit'] = reverb(cout, sr, 0.45, 0.14)
     twang = np.sin(2 * np.pi * 220 * t(0.3) + 3 * np.sin(2 * np.pi * 12 * t(0.3)) * np.exp(-t(0.3) / 0.05)) * np.exp(-t(0.3) / 0.08)
     S['shoot'] = mix(twang * 0.6, S['swing'][:int(0.18 * sr)] * 0.6)
     reseed('miss')
