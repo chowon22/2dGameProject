@@ -406,7 +406,7 @@ def sfx_all(only=None):
 
 LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
     'click': 0.36, 'drop': 0.28, 'undo': 0.28,
-    'stroke': 0.32, 'page': 0.38, 'select': 0.38, 'place': 0.4,
+    'stroke': 0.2, 'page': 0.38, 'select': 0.38, 'place': 0.4,
     'deny': 0.42, 'save': 0.5, 'confirm': 0.55, 'delete': 0.42,
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
