@@ -20,6 +20,8 @@
 
 키: 1~7 잉크, E 지우개, Ctrl+Z 되돌리기, ESC 닫기
 """
+import math
+
 import numpy as np
 from pico2d import (clear_canvas, update_canvas,
                     SDL_QUIT, SDL_KEYDOWN, SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT,
@@ -119,6 +121,9 @@ picked = None           # 지금 종이에 올린 프리셋 id
 preset_first = None     # 프리셋 줄 맨 앞 번호 (None = 가장 최근 것들이 보이게 맨 끝)
 name_box = None         # 이름 칸 (name_field.NameField)
 painting = None         # 붓질 중인 종이 번호
+SCRATCH_STEP = 26       # 이만큼 그을 때마다 사각 소리 한 조각 (네 가지를 번갈아 겹쳐 이어지게)
+SCRATCH_GAP = 0.045     # 조각 사이 가장 짧은 틈 (아주 빨리 그어도 소리가 뭉개지지 않게)
+scratch = None          # 그리는 중 소리: [마지막 마우스 자리, 쌓인 거리, 마지막 소리 시각, 조각 번호]
 deleter = None
 toast = None
 t = 0.0
@@ -403,8 +408,31 @@ def click(mx, my):
     if i is not None:
         painting = i
         sheets[i].paper.begin(*sheets[i].local(mx, my), tool)
-        sound.sfx('brush', 0.8)   # 붓을 종이에 댈 때 사각
+        start_scratch(mx, my)
         record(i)
+
+
+def play_scratch(vol):
+    scratch[2], scratch[3] = t, (scratch[3] + 1) % 4
+    sound.sfx(f'scratch_{scratch[3]}', vol)
+
+
+def start_scratch(mx, my):
+    """종이에 대자마자 사각 한 번."""
+    global scratch
+    scratch = [(mx, my), 0.0, t, 0]
+    play_scratch(0.7)
+
+
+def drag_scratch(mx, my):
+    """그은 거리만큼 사각 조각을 이어 튼다. 빨리 그을수록 크게."""
+    (lx, ly), dist, last, _ = scratch
+    scratch[0] = (mx, my)
+    scratch[1] = dist = dist + math.hypot(mx - lx, my - ly)
+    gap = t - last
+    if dist >= SCRATCH_STEP and gap >= SCRATCH_GAP:
+        scratch[1] = 0.0
+        play_scratch(min(1.0, 0.5 + 0.5 * min(1.0, dist / (gap * 900 + 1e-6))))
 
 
 def handle_events():
@@ -433,6 +461,7 @@ def handle_events():
             if painting is not None:
                 # 종이 밖으로 나가도 그 종이 가장자리까지는 이어 칠한다 (다른 종이로 넘어가지 않는다)
                 sheets[painting].paper.drag(*sheets[painting].local(mx, my, clamp=True), tool)
+                drag_scratch(mx, my)
         elif event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_LEFT:
             if t > FADE_IN:
                 mx, my = title_mode.to_canvas(event)
@@ -499,7 +528,10 @@ def draw_inks():
         x, y = ink_pos(i)
         if name == tool:
             x += 4   # 고른 병은 살짝 오른쪽으로, 숫자 밑에 펜 밑줄
-            ink_wave.draw(x + 44, y - 18, 72, 10)
+            if name == painter.ERASER:
+                ink_wave.draw(x, y - 26, 48, 8)        # 지우개는 그림 바로 밑에 짧게
+            else:
+                ink_wave.draw(x + 22, y - 18, 60, 9)
         if name == painter.ERASER:
             eraser_img.draw(x, y, 40, 40)
             continue

@@ -220,16 +220,20 @@ def sfx_all(only=None):
                     np.concatenate([np.zeros(int(0.05 * sr)), sweep(1600, 900, 0.05, sr) * np.exp(-t(0.05) / 0.015) * 0.4])) * 0.6
     reseed('brush')
     b = filt(noise(0.32, sr), sr, 900, 5500)
-    old_brush = b * np.sin(np.pi * t(0.32) / 0.32) ** 1.5 * (1 + 0.25 * np.sin(2 * np.pi * 18 * t(0.32))) * 0.5
+    old_brush = b *np.sin(np.pi * t(0.32) / 0.32) ** 1.5 * (1 + 0.25 * np.sin(2 * np.pi * 18 * t(0.32))) * 0.5
     S['undo'] = old_brush[::-1][:int(0.22 * sr)] * np.linspace(1, 0.2, int(0.22 * sr))
-    # 붓을 종이에 대는 '삭': 누르자마자 바로 들리게 앞이 곧게 서고 짧게 끝난다.
-    # 부드러운 닿는 소리 + 종이 결을 긁는 사각 + 듬성듬성 섬유 걸리는 소리
-    reseed('brush_tap')
-    bt = t(0.16)
-    tap = filt(noise(0.16, sr), sr, 500, 1800) * np.exp(-bt / 0.018)
-    hiss = filt(noise(0.16, sr), sr, 2500, 8000) * np.exp(-bt / 0.045)
-    grain = filt(noise(0.16, sr) * (rng.random(len(bt)) < 0.03), sr, 1800, 7000) * np.exp(-bt / 0.06)
-    S['brush'] = (0.6 * tap + 0.5 * hiss + 1.4 * grain) * np.minimum(1, bt / 0.0015)
+    # ---- 그리기: 연필로 종이를 긋는 '사각'. 움직이는 동안 짧은 조각 네 가지를 번갈아 겹쳐 튼다
+    #      (draw_mode 가 그은 거리마다 하나씩). 앞은 곧게 서고 끝은 부드럽게 빠져 이어 붙어도 매끈하다.
+    #      흑연이 종이 결에 걸리는 '사각' = 높은 쉬익 + 종이 결마다 톡톡 걸리는 알갱이
+    for i in range(4):
+        reseed(f'scratch_{i}')
+        d = 0.13
+        st = t(d)
+        hiss = filt(noise(d, sr), sr, 3000 + 300 * i, 9500)
+        tooth = filt(noise(d, sr) * (rng.random(len(st)) < 0.06), sr, 1800, 7500)   # 종이 결
+        rough = 1 + 0.5 * filt(noise(d, sr), sr, 0, 90) / 0.05                          # 누르는 힘이 살짝 흔들림
+        e = np.minimum(1, st / 0.004) * np.clip((d - st) / 0.06, 0, 1)
+        S[f'scratch_{i}'] = (0.35 * hiss + 1.6 * tooth) * np.clip(rough, 0.3, 1.8) * e
     reseed('save')
     S['save'] = reverb(mix(music_box(midi('G5'), 0.6, sr), np.concatenate([np.zeros(int(0.11 * sr)),
                                                                              music_box(midi('C6'), 0.9, sr)])), sr, 0.8, 0.2)
@@ -401,7 +405,8 @@ def sfx_all(only=None):
 
 
 LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
-    'click': 0.36, 'drop': 0.28, 'brush': 0.3, 'undo': 0.28, 'page': 0.38, 'select': 0.38, 'place': 0.4,
+    'click': 0.36, 'drop': 0.28, 'undo': 0.28,
+    'scratch_0': 0.3, 'scratch_1': 0.3, 'scratch_2': 0.3, 'scratch_3': 0.3, 'page': 0.38, 'select': 0.38, 'place': 0.4,
     'deny': 0.42, 'save': 0.5, 'confirm': 0.55, 'delete': 0.42,
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
