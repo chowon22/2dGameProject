@@ -4,7 +4,8 @@
   검정 1 이면 1%, 100 이면 100%(STANDARD 그대로), 200 이면 200%. 역할마다 100% 능력치가 다르다
   (탱커는 체력, 근딜·원딜은 공격력, 서포터는 버프량이 높다)
 - 색을 칠하면 원소가 생긴다: 가장 많이 칠한 색 (빨강 불, 초록 풀, 파랑 물, 노랑 번개, 청록 얼음, 자홍 독).
-  그 색 잉크 1 = 상성 세기 1%, 100 이면 100% (그 이상은 100%)
+  그 색 잉크 1 = 상성 세기 1%, 100 이면 100%, 200 이면 200% (상한 없이 칠할수록 세다).
+  100% 부터는 원소 효과도 나간다 (battle.EFFECT_STRENGTH)
 - 체형: 작은 체형은 날렵하게(공격 조금 ↑, 체력 ↓), 큰 체형은 튼튼하게(체력 ↑, 공격 조금 ↓)
 - 스피드: 역할마다 정해진 값 + 체형 (작은 체형 빠르게, 큰 체형 느리게). 같은 단계 행동은 빠른 유닛이 먼저
 - 전투력(power) = 한눈에 비교하는 값 (체력 + 공격력·버프량 가중 합)
@@ -28,7 +29,8 @@ SPEED = {'tank': 3, 'melee': 5, 'ranged': 4, 'support': 6}
 BODY_SPEED = {'small': 2, 'medium': 0, 'large': -2}
 BODY_MUL = {'small': (0.85, 1.1), 'medium': (1.0, 1.0), 'large': (1.2, 0.92)}   # (체력, 공격력)
 ELEMENT_MIN_SHARE = 0.08      # 색이 칠한 픽셀의 이만큼은 넘어야 원소가 생긴다
-ELEMENT_FULL = 100            # 원소 색 잉크 이만큼 = 상성 세기 100% (검정처럼 잉크 1 = 1%, 100% 넘게는 안 오른다)
+ELEMENT_FULL = 100            # 원소 색 잉크 이만큼 = 상성 세기 100% (검정처럼 잉크 1 = 1%, 100% 넘게도 오른다)
+LOSE_MUL_MIN = 0.5            # 지는 원소를 칠 때 배율은 이 밑으로는 안 내려간다
 
 
 def power(hp, atk, buff=0):
@@ -50,7 +52,7 @@ def unit_stats(unit):
     element, strength = None, 0.0
     if total and colors[best] >= total * ELEMENT_MIN_SHARE:
         element = ELEMENT_OF[best]
-        strength = min(1.0, unit.get('ink', {}).get(best, 0) / ELEMENT_FULL)
+        strength = unit.get('ink', {}).get(best, 0) / ELEMENT_FULL
     hp, atk, buff = max(1, round(hp)), round(atk, 1), round(buff, 1)   # 체력은 적어도 1
     speed = SPEED[role] + BODY_SPEED.get(unit.get('body', 'medium'), 0)
     return {'role': role, 'hp': hp, 'atk': atk, 'buff': buff, 'speed': speed, 'element': element, 'strength': strength,
@@ -58,13 +60,14 @@ def unit_stats(unit):
 
 
 def element_mul(attacker, defender):
-    """상성 배율: 이기는 원소면 1.25 ~ 1.5, 지는 원소면 0.8 ~ 0.7 (칠한 만큼 세게), 아니면 1."""
+    """상성 배율 (세기 s, 1 = 100%): 이기는 원소면 1.25 + 0.25s (100% 1.5, 200% 1.75 …),
+    지는 원소면 0.8 - 0.1s (100% 0.7, 200% 0.6 … LOSE_MUL_MIN 까지), 아니면 1. 칠할수록 크게 이기고 크게 진다."""
     a, d = attacker.get('element'), defender.get('element')
     s = attacker.get('strength', 0.5)
     if a and d in BEATS.get(a, ()):
         return 1.25 + 0.25 * s
     if d and a in BEATS.get(d, ()):
-        return 0.8 - 0.1 * s
+        return max(LOSE_MUL_MIN, 0.8 - 0.1 * s)
     return 1.0
 
 

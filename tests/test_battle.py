@@ -56,9 +56,13 @@ class StatsTest(unittest.TestCase):
         self.assertEqual(stats.unit_stats({'frame': 'melee', 'counts': {'black': 100, 'cyan': 400}})['element'], 'ice')
         st = lambda n: stats.unit_stats({'frame': 'melee', 'counts': {'black': 100, 'red': n * 50},
                                          'ink': {'black': 2, 'red': n}})['strength']   # 원소 색 잉크 1 = 1%
-        self.assertEqual((st(1), st(50), st(100), st(250)), (0.01, 0.5, 1.0, 1.0))
-        weak = {'element': 'fire', 'strength': 0.0}
+        self.assertEqual((st(1), st(50), st(100), st(250)), (0.01, 0.5, 1.0, 2.5))   # 100% 넘게도 오른다
+        weak, big = {'element': 'fire', 'strength': 0.0}, {'element': 'fire', 'strength': 2.0}
         self.assertLess(stats.element_mul(weak, grass), stats.element_mul(fire, grass))   # 많이 칠할수록 세게
+        self.assertLess(stats.element_mul(fire, grass), stats.element_mul(big, grass))    # 100% 넘어서도
+        self.assertAlmostEqual(stats.element_mul(big, grass), 1.75)
+        self.assertAlmostEqual(stats.element_mul(big, water), 0.6)                         # 지는 쪽도 더 크게 진다
+        self.assertEqual(stats.element_mul({'element': 'fire', 'strength': 10}, water), stats.LOSE_MUL_MIN)
 
     def test_body_type(self):
         small, large = stats.unit_stats(unit('tank', ink=150, body='small')), stats.unit_stats(unit('tank', ink=150, body='large'))
