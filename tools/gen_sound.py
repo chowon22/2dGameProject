@@ -220,8 +220,16 @@ def sfx_all(only=None):
                     np.concatenate([np.zeros(int(0.05 * sr)), sweep(1600, 900, 0.05, sr) * np.exp(-t(0.05) / 0.015) * 0.4])) * 0.6
     reseed('brush')
     b = filt(noise(0.32, sr), sr, 900, 5500)
-    S['brush'] = b * np.sin(np.pi * t(0.32) / 0.32) ** 1.5 * (1 + 0.25 * np.sin(2 * np.pi * 18 * t(0.32))) * 0.5
-    S['undo'] = S['brush'][::-1][:int(0.22 * sr)] * np.linspace(1, 0.2, int(0.22 * sr))
+    old_brush = b * np.sin(np.pi * t(0.32) / 0.32) ** 1.5 * (1 + 0.25 * np.sin(2 * np.pi * 18 * t(0.32))) * 0.5
+    S['undo'] = old_brush[::-1][:int(0.22 * sr)] * np.linspace(1, 0.2, int(0.22 * sr))
+    # 붓을 종이에 대는 '삭': 누르자마자 바로 들리게 앞이 곧게 서고 짧게 끝난다.
+    # 부드러운 닿는 소리 + 종이 결을 긁는 사각 + 듬성듬성 섬유 걸리는 소리
+    reseed('brush_tap')
+    bt = t(0.16)
+    tap = filt(noise(0.16, sr), sr, 500, 1800) * np.exp(-bt / 0.018)
+    hiss = filt(noise(0.16, sr), sr, 2500, 8000) * np.exp(-bt / 0.045)
+    grain = filt(noise(0.16, sr) * (rng.random(len(bt)) < 0.03), sr, 1800, 7000) * np.exp(-bt / 0.06)
+    S['brush'] = (0.6 * tap + 0.5 * hiss + 1.4 * grain) * np.minimum(1, bt / 0.0015)
     reseed('save')
     S['save'] = reverb(mix(music_box(midi('G5'), 0.6, sr), np.concatenate([np.zeros(int(0.11 * sr)),
                                                                              music_box(midi('C6'), 0.9, sr)])), sr, 0.8, 0.2)
