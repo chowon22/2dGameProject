@@ -88,8 +88,16 @@ ZAP_COLOR = (225, 180, 30)                 # 번개 두 번째 징 글씨
 ICE_TINT = (165, 215, 255)                 # 언 몸: 푸르스름하게
 LUNGE = 0.42                               # 상대 쪽으로 다가가는 정도
 FADE_IN = 0.3
-DRAWN_STATUSES = ('bind', 'burn')         # 글씨 대신 몸에 겹쳐 그리는 상태 이상 (image/status, tools/gen_status.py)
+DRAWN_STATUSES = ('bind', 'burn', 'freeze')   # 글씨 대신 몸에 겹쳐 그리는 상태 이상 (image/status, tools/gen_status.py)
 BURN_FRAMES, BURN_FPS = 4, 8               # 화상 불꽃 그림 수, 1초에 넘기는 수
+POISON_FRAMES, POISON_FPS = 6, 7           # 독 거품 (보글보글 올라온다)
+SOAK_FRAMES, SOAK_FPS = 4, 6               # 물 (약화·느려짐): 비구름 물방울
+ICE_ALPHA = 0.85                           # 몸을 가둔 얼음 (몸이 비쳐 보인다)
+# 원소 효과가 터지는 순간 연출 (fx): 이름 → 길이(초, 전투 시간)
+FX_TIME = {'bolt': 0.32, 'arc': 0.32, 'splash': 0.4, 'frost': 0.45, 'shatter': 0.5, 'poison': 0.45, 'grow': 0.9}
+BOLT_FRAMES = 3
+GROW_FRAMES = 6
+SHARDS = 7                                 # 얼음 깰 때 흩어지는 조각 수
 NO_HIT_TINT = (255, 90, 90)                # 못 치는 부위 빛: 노란 빛(255, 206, 84) x 이 색 → 빨강
 SPOT_MID = {False: 52, True: 50}           # spot.png / spot_on.png 그림의 실제 가운데 x (도화지 104px)
 MASK_GROW = 6                              # 부위 누르는 곳을 그림보다 넓힌 픽셀 (assets.mask grow)
@@ -116,6 +124,7 @@ skill = 'basic'                            # 'attack' 모드에서 쓸 것: 'bas
 popups = []                                # [글씨, x, y, 남은 시간, 색]
 gap = 0.0                                  # 행동 사이 쉬는 틈 남은 시간 (끝나면 다음 행동)
 scorch_fx = {}                             # 화상 피해를 막 받은 유닛 → 불꽃이 일렁일 남은 시간
+fx = []                                    # 원소 효과 순간 연출: {'kind', 'x', 'y', 'h', 't', 'to'(arc 끝)}
 collected = set()                          # 잉크를 이미 받은 적 (턴 끝 화상·독과 핵 붕괴가 겹쳐도 한 번만)
 splashes = []                              # 누른 자리에 튄 물감
 action_buttons = {}
@@ -280,6 +289,7 @@ def init():
     anim, queue, mode, skill, popups = None, [], None, 'basic', []
     gap = 0.0
     scorch_fx.clear()
+    fx.clear()
     collected.clear()
     splashes.clear()
     action_buttons = {k: Button(0, ACTION_Y, f'button_{k}.png', f'button_{k}_hover.png',
@@ -557,6 +567,7 @@ def next_action():
             if a.get('thawed'):   # 얼음을 깨고 움직인다
                 v = view_of(a['actor'])
                 popups.append(['얼음 깸', v['x'], v['y'] + 140, 1.0, STATUS_COLORS['freeze']])
+                add_fx('shatter', a['actor'])
                 sound.sfx('thaw')
             start(a)
             return
@@ -566,6 +577,7 @@ def next_action():
             popups.append([why, v['x'], v['y'] + 140, 1.0, STATUS_COLORS['freeze'] if frozen else SOFT])
             if frozen:
                 v['shake'] = HIT_FLASH
+                add_fx('frost', planned['actor'])
                 sound.sfx('freeze')
     end_round()
 
@@ -588,9 +600,14 @@ def end_round():
         collect(p, pv)
     if b.end_sunk:
         sound.sfx('sink')
-    for f, n in b.end_grows:   # 풀: 턴 끝마다 자기 회복
+    for f, n in b.end_grows:   # 풀: 턴 끝마다 자기 회복 (발밑에서 새싹이 돋고 잎이 올라온다)
         v = view_of(f)
         popups.append([f'+{n} 풀', v['x'], v['y'] + 140, 1.2, GROW_COLOR])
+        add_fx('grow', f)
+    for f, dmg in b.end_poisons:   # 독: 몸에서 거품이 확 튄다
+        add_fx('poison', f)
+    for f, dmg in b.end_burns:     # 화상: 불꽃이 확 일렁인다
+        scorch_fx[f] = SCORCH_SHOW
     if b.end_burns:
         sound.sfx('burn')
     if b.end_poisons:
@@ -689,7 +706,14 @@ def apply_hit():
         f, tgt = a['actor'], r['target']
         a['later'].append([a['t'] + SCORCH_DELAY, lambda: do_scorch(f, tgt)])
         a['end'] = max(a.get('end', a['dur']), a['t'] + SCORCH_DELAY + SCORCH_TAIL)   # 몸짓(dur)은 그대로, 끝만 늦춘다
-    if r.get('chain'):   # 번개 두 번째 징 (옆 칸 적, 없으면 같은 대상)
+    if r.get('chain'):   # 번개 두 번째 징 (옆 칸 적, 없으면 같은 대상): 하늘에서 번개가 꽂히고 옆 적에게 전기가 이어진다
+        add_fx('bolt', r['target'])
+        if r['chain']['target'] is r['target']:
+            add_fx('bolt', r['target'])
+        else:
+            add_fx('arc', r['target'], to=r['chain']['target'])
+            add_fx('bolt', r['chain']['target'])
+        sound.sfx('zap')                  # 징징 (두 번 울리는 소리 하나)
         show_hit(a, r['chain'], chain=True)
 
 
@@ -702,8 +726,6 @@ def show_hit(a, r, chain=False):
         popups.append([f'-{r["dmg"]} 징', tv['x'], tv['y'] + 80, 1.1, ZAP_COLOR])
     else:
         popups.append([f'-{r["dmg"]}', tv['x'], tv['y'] + 110, 1.0, (210, 70, 80)])
-    if a['actor'].side == 'ally' and a['actor'].element == 'lightning':
-        sound.sfx('zap')                  # 징징 (두 번 울리는 소리 하나)
     if r.get('drained'):   # 흡혈: 친 유닛 머리 위에 회복
         av = view_of(a['actor'])
         popups.append([f'+{r["drained"]}  흡혈', av['x'], av['y'] + 120, 1.2, (70, 150, 100)])
@@ -712,8 +734,19 @@ def show_hit(a, r, chain=False):
     if r.get('bound'):
         popups.append(['묶임', tv['x'], tv['y'] + 170, 1.2, BIND_COLOR])
     shown = [s for s in r.get('statuses', []) if s != 'bind']
-    for s in r.get('statuses', []):
+    sts = r.get('statuses', [])
+    for s in sts:
+        if s in ('weak', 'slow') and 'weak' in sts and 'slow' in sts:
+            continue                      # 물 (약화 + 느려짐 같이): 아래 물 소리 하나로
         sound.sfx(s)                      # 'bind' / 'burn' / 'weak' / 'freeze' / 'slow' / 'poison'
+    if 'weak' in sts and 'slow' in sts:
+        sound.sfx('soak')                 # 물을 뒤집어쓰는 촤 + 똑똑
+    if 'weak' in sts or 'slow' in sts:
+        add_fx('splash', r['target'])     # 물보라
+    if 'freeze' in sts:
+        add_fx('frost', r['target'])      # 얼음 가시가 터지며 몸이 얼음에 갇힌다
+    if 'poison' in sts:
+        add_fx('poison', r['target'])     # 보라 거품이 확 튄다
     for i, s in enumerate(shown):         # 여럿이면 위로 쌓는다 (물: 약화 + 느려짐)
         popups.append([battle.STATUS_NAMES[s], tv['x'], tv['y'] + 200 + 30 * i, 1.2, STATUS_COLORS[s]])
     blocked = r['target'].defending or battle_state.taunting(r['target'])
@@ -737,6 +770,73 @@ def show_hit(a, r, chain=False):
     if r.get('sunk'):   # 탑 위 칸들이 내려앉는다 (update_tower 가 떨어뜨린다)
         popups.append(['탑 내려앉음', tv['x'], tv['y'] + 200, 1.4, SOFT])
         sound.sfx('sink')
+
+
+def fx_anchor(f):
+    """원소 연출을 얹을 자리: (발 x, 발 y, 키). 몸이 없는 보스 부위는 부위 가운데쯤."""
+    v = view_of(f)
+    box = status_box(v)
+    if box:
+        return box[0], box[1], box[3]
+    return v['x'], v['y'] - 50, 110.0
+
+
+def add_fx(kind, f, to=None):
+    """원소 효과가 터지는 순간 연출 하나 (FX_TIME 동안). to: 'arc' 가 이어지는 상대."""
+    x, y, h = fx_anchor(f)
+    e = {'kind': kind, 'x': x, 'y': y, 'h': h, 't': 0.0, 'seed': len(fx) + f.slot}
+    if to is not None:
+        e['to'] = fx_anchor(to)
+    if kind == 'shatter':   # 얼음 조각: 몸 가운데에서 사방으로 튀었다가 떨어진다
+        e['shards'] = [(math.cos(a) * 260, 180 + 160 * math.sin(a) ** 2, a * 3)
+                       for a in (i / SHARDS * math.pi * 2 + 0.3 for i in range(SHARDS))]
+    fx.append(e)
+
+
+def draw_fx():
+    """원소 효과 순간 연출 (fx): 번개·전기·물보라·얼음 가시·얼음 조각·독 거품·새싹."""
+    for e in fx:
+        k = min(1.0, e['t'] / FX_TIME[e['kind']])
+        x, y, h = e['x'], e['y'], e['h']
+        mid = y + h * 0.45
+        kind = e['kind']
+        if kind == 'bolt':   # 하늘에서 꽂힌다: 처음엔 확, 끝에 깜빡이며 사라진다
+            img = image('status', f'bolt_{int(e["t"] * 30 + e["seed"]) % BOLT_FRAMES}.png')
+            a = 1.0 if k < 0.6 else (1 - k) / 0.4 * (0.6 + 0.4 * math.sin(e['t'] * 90))
+            img.opacify(max(0.0, a))
+            img.draw(x, mid + img.h / 2 - 6)
+            img.opacify(1)
+        elif kind == 'arc':   # 두 몸 가운데 사이로 돌리고 늘려 그린다
+            tx, ty, th = e['to']
+            x0, y0, x1, y1 = x, mid, tx, ty + th * 0.45
+            img = image('status', f'arc_{int(e["t"] * 30 + e["seed"]) % BOLT_FRAMES}.png')
+            img.opacify(1.0 if k < 0.6 else (1 - k) / 0.4)
+            img.composite_draw(math.atan2(y1 - y0, x1 - x0), '', (x0 + x1) / 2, (y0 + y1) / 2,
+                               math.hypot(x1 - x0, y1 - y0) + 20, img.h)
+            img.opacify(1)
+        elif kind == 'splash':   # 물보라: 발밑에서 튀어 오른다
+            img = image('status', f'splash_{min(3, int(k * 4))}.png')
+            img.opacify(1 - k * 0.6)
+            img.draw(x, y + img.h / 2 - 22)
+            img.opacify(1)
+        elif kind in ('frost', 'poison'):   # 몸 가운데에서 톡 커지며 터지고 옅어진다
+            img = image('status', 'frost.png' if kind == 'frost' else 'poison_burst.png')
+            s = (0.5 + 0.7 * (1 - (1 - k) ** 3)) * h / 170
+            img.opacify(1 - k ** 2)
+            img.composite_draw(k * 0.4 if kind == 'frost' else 0, '', x, mid, img.w * s, img.h * s)
+            img.opacify(1)
+        elif kind == 'shatter':   # 얼음 조각이 사방으로 튀었다가 떨어진다
+            img = image('status', 'shard.png')
+            tt = e['t']
+            img.opacify(1 - k)
+            for vx, vy, spin in e['shards']:
+                img.composite_draw(spin + tt * 9, '', x + vx * tt, mid + vy * tt - 900 * tt * tt, 24, 24)
+            img.opacify(1)
+        elif kind == 'grow':   # 새싹: 그림을 한 번 넘기고 끝에 옅어진다
+            img = image('status', f'grow_{min(GROW_FRAMES - 1, int(k * GROW_FRAMES))}.png')
+            img.opacify(1.0 if k < 0.75 else (1 - k) / 0.25)
+            img.draw(x, y - 8 * h / 200 + h / 2, h * 0.8, h)
+            img.opacify(1)
 
 
 def do_scorch(f, tgt):
@@ -842,6 +942,9 @@ def update():
         scorch_fx[f] -= bt
         if scorch_fx[f] <= 0:
             del scorch_fx[f]
+    for e in fx:
+        e['t'] += bt
+    fx[:] = [e for e in fx if e['t'] < FX_TIME[e['kind']]]
     update_tower(bt)
     for p in popups:
         p[2] += 40 * bt
@@ -1006,9 +1109,21 @@ def draw_fighter(v):
             SDL_SetTextureColorMod(img.texture, 255, 255, 255)
     if box and f.alive and 'bind' in st:   # 앞 반쪽은 유닛 앞에 (조였다 풀었다)
         draw_status(image('status', 'bind_front.png'), box, a, squeeze=0.03 * math.sin(t * 4 + f.slot))
+    if box and f.alive and ('weak' in st or 'slow' in st):   # 물: 머리 위 비구름에서 물방울, 발밑 물웅덩이
+        frame = int(t * SOAK_FPS + f.slot) % SOAK_FRAMES
+        draw_status(image('status', f'soak_{frame}.png'), box, a)
+    if box and f.alive and 'poison' in st:   # 독: 보라 거품이 보글보글 올라온다
+        frame = int(t * POISON_FPS + f.slot) % POISON_FRAMES
+        draw_status(image('status', f'poison_{frame}.png'), box, a)
     if box and f.alive and ('burn' in st or f in scorch_fx):   # 화상: 몸에서 불꽃이 일렁인다 (불 원소 화상 피해 때도 잠깐)
         frame = int(t * BURN_FPS + f.slot) % BURN_FRAMES
         draw_status(image('status', f'burn_{frame}.png'), box, a)
+    if box and f.alive and 'freeze' in st:   # 얼림: 몸이 비치는 얼음 덩어리에 갇혔다
+        img = image('status', 'ice.png')
+        img.opacify(ICE_ALPHA * max(a, 0.75))
+        x0, y0, w0, h0 = box
+        img.draw(x0, y0 - 8 * h0 / 200 + h0 / 2, w0, h0)
+        img.opacify(1)
     if 'rig' in v:   # 우리 유닛: 체력바 왼쪽에 역할 마크 (유닛이 흐려져도 마크·글씨는 또렷하게)
         unit_cards.draw_mark(f.role, x - HP_BAR_W / 2 - 18, y - 18, 30)
     if f.alive:
@@ -1377,6 +1492,7 @@ def draw_scene():
         draw_fighter(v)
     for v in views:
         draw_labels(v)
+    draw_fx()
     draw_arrow()
     draw_splash()
     for msg, x, y, left, col in popups:
