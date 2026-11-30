@@ -121,9 +121,12 @@ picked = None           # 지금 종이에 올린 프리셋 id
 preset_first = None     # 프리셋 줄 맨 앞 번호 (None = 가장 최근 것들이 보이게 맨 끝)
 name_box = None         # 이름 칸 (name_field.NameField)
 painting = None         # 붓질 중인 종이 번호
-SCRATCH_STEP = 26       # 이만큼 그을 때마다 사각 소리 한 조각 (네 가지를 번갈아 겹쳐 이어지게)
-SCRATCH_GAP = 0.045     # 조각 사이 가장 짧은 틈 (아주 빨리 그어도 소리가 뭉개지지 않게)
-scratch = None          # 그리는 중 소리: [마지막 마우스 자리, 쌓인 거리, 마지막 소리 시각, 조각 번호]
+PENCIL_FULL = 700       # 마우스가 초당 이만큼 움직이면 사각 소리가 가장 크다
+PENCIL_UP, PENCIL_DOWN = 40.0, 14.0   # 크기가 따라가는 빠르기 (커질 땐 바로, 멈추면 조금 남았다 빠진다)
+pencil = None           # 그리는 동안 도는 사각 소리 (sound.Loop)
+pencil_vol = 0.0
+pencil_last = None      # 직전 마우스 자리
+pencil_dist = 0.0       # 이번 프레임에 움직인 거리
 deleter = None
 toast = None
 t = 0.0
@@ -347,12 +350,13 @@ def init():
 
 
 def finish():
+    stop_pencil()
     name_box.stop()   # 글자 입력을 끈다 (단축키가 다시 먹게)
     save_data.save_current()
 
 
 def pause():
-    pass
+    stop_pencil()
 
 
 def resume():
@@ -408,31 +412,43 @@ def click(mx, my):
     if i is not None:
         painting = i
         sheets[i].paper.begin(*sheets[i].local(mx, my), tool)
-        start_scratch(mx, my)
+        start_pencil(mx, my)
         record(i)
 
 
-def play_scratch(vol):
-    scratch[2], scratch[3] = t, (scratch[3] + 1) % 4
-    sound.sfx(f'scratch_{scratch[3]}', vol)
+def start_pencil(mx, my):
+    """종이에 대면 사각 고리를 튼다 (대는 순간 살짝 들리게)."""
+    global pencil, pencil_vol, pencil_last, pencil_dist
+    stop_pencil()
+    pencil = sound.Loop('pencil')
+    pencil_vol, pencil_last, pencil_dist = 0.35, (mx, my), 0.0
+    pencil.set(pencil_vol)
 
 
-def start_scratch(mx, my):
-    """종이에 대자마자 사각 한 번."""
-    global scratch
-    scratch = [(mx, my), 0.0, t, 0]
-    play_scratch(0.7)
+def drag_pencil(mx, my):
+    global pencil_last, pencil_dist
+    if pencil_last is not None:
+        pencil_dist += math.hypot(mx - pencil_last[0], my - pencil_last[1])
+    pencil_last = (mx, my)
 
 
-def drag_scratch(mx, my):
-    """그은 거리만큼 사각 조각을 이어 튼다. 빨리 그을수록 크게."""
-    (lx, ly), dist, last, _ = scratch
-    scratch[0] = (mx, my)
-    scratch[1] = dist = dist + math.hypot(mx - lx, my - ly)
-    gap = t - last
-    if dist >= SCRATCH_STEP and gap >= SCRATCH_GAP:
-        scratch[1] = 0.0
-        play_scratch(min(1.0, 0.5 + 0.5 * min(1.0, dist / (gap * 900 + 1e-6))))
+def update_pencil(dt):
+    """이번 프레임에 그은 빠르기만큼 사각 크기를 맞춘다: 움직이면 사각사각, 멈추면 조용."""
+    global pencil_vol, pencil_dist
+    if pencil is None or dt <= 0:
+        return
+    target = min(1.0, pencil_dist / dt / PENCIL_FULL) ** 0.6
+    pencil_dist = 0.0
+    k = PENCIL_UP if target > pencil_vol else PENCIL_DOWN
+    pencil_vol += (target - pencil_vol) * min(1.0, dt * k)
+    pencil.set(pencil_vol)
+
+
+def stop_pencil():
+    global pencil
+    if pencil is not None:
+        pencil.stop()
+        pencil = None
 
 
 def handle_events():
@@ -461,7 +477,7 @@ def handle_events():
             if painting is not None:
                 # 종이 밖으로 나가도 그 종이 가장자리까지는 이어 칠한다 (다른 종이로 넘어가지 않는다)
                 sheets[painting].paper.drag(*sheets[painting].local(mx, my, clamp=True), tool)
-                drag_scratch(mx, my)
+                drag_pencil(mx, my)
         elif event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_LEFT:
             if t > FADE_IN:
                 mx, my = title_mode.to_canvas(event)
@@ -476,12 +492,14 @@ def handle_events():
             if painting is not None:
                 sheets[painting].paper.end()
                 painting = None
+                stop_pencil()
 
 
 def update():
     global t, toast
     dt = game_framework.frame_time
     t += dt
+    update_pencil(dt)
     name_box.update(dt)
     for b in buttons:
         b.update()

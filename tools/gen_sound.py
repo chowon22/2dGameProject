@@ -21,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'sound')
 SFX_RATE, BGM_RATE = 44100, 22050
 rng = np.random.default_rng(7)
+LOOP_SFX = {'pencil.wav'}   # 끝과 앞이 이어져 계속 도는 효과음
 
 
 # ================================================================ 기본 도구
@@ -38,7 +39,7 @@ def save(x, rate, *path, peak=0.85):
     x = x / (np.max(np.abs(x)) or 1.0)
     x = np.tanh(x * 1.2) / np.tanh(1.2) * peak              # 크기를 맞춘 뒤 꼭대기만 살짝 둥글게
     fade = min(len(x), int(rate * 0.004))
-    if 'sfx' in path and fade:                                # 끝이 뚝 끊겨 딸깍이지 않게
+    if 'sfx' in path and fade and path[-1] not in LOOP_SFX:  # 끝이 뚝 끊겨 딸깍이지 않게 (고리 소리는 그대로 이어지게 둔다)
         x[-fade:] *= np.linspace(1, 0, fade)
     data = (x * 32767).astype(np.int16)
     with wave.open(p, 'wb') as w:
@@ -222,18 +223,18 @@ def sfx_all(only=None):
     b = filt(noise(0.32, sr), sr, 900, 5500)
     old_brush = b *np.sin(np.pi * t(0.32) / 0.32) ** 1.5 * (1 + 0.25 * np.sin(2 * np.pi * 18 * t(0.32))) * 0.5
     S['undo'] = old_brush[::-1][:int(0.22 * sr)] * np.linspace(1, 0.2, int(0.22 * sr))
-    # ---- 그리기: 연필로 종이를 긋는 '사각'. 움직이는 동안 짧은 조각 네 가지를 번갈아 겹쳐 튼다
-    #      (draw_mode 가 그은 거리마다 하나씩). 앞은 곧게 서고 끝은 부드럽게 빠져 이어 붙어도 매끈하다.
-    #      흑연이 종이 결에 걸리는 '사각' = 높은 쉬익 + 종이 결마다 톡톡 걸리는 알갱이
-    for i in range(4):
-        reseed(f'scratch_{i}')
-        d = 0.13
-        st = t(d)
-        hiss = filt(noise(d, sr), sr, 3000 + 300 * i, 9500)
-        tooth = filt(noise(d, sr) * (rng.random(len(st)) < 0.06), sr, 1800, 7500)   # 종이 결
-        rough = 1 + 0.5 * filt(noise(d, sr), sr, 0, 90) / 0.05                          # 누르는 힘이 살짝 흔들림
-        e = np.minimum(1, st / 0.004) * np.clip((d - st) / 0.06, 0, 1)
-        S[f'scratch_{i}'] = (0.35 * hiss + 1.6 * tooth) * np.clip(rough, 0.3, 1.8) * e
+    # ---- 그리기: 연필로 종이를 긋는 '사각'. 누르고 있는 동안 끊김 없이 도는 2초 고리 하나,
+    #      크기는 draw_mode 가 마우스 빠르기에 맞춰 매 프레임 바꾼다 (손 움직임이 곧 사각사각).
+    #      알갱이 하나하나가 들리면 구슬 구르는 소리가 되므로, 촘촘한 거친 잡음으로만 만든다:
+    #      종이 결 대역(1.2~7kHz, 3.5kHz 부근이 살짝 도드라짐)의 잡음을 아주 빠르게(수백 Hz) 거칠게 흔든다.
+    #      filt 는 FFT 라 원형이어서 끝과 앞이 그대로 이어진다
+    reseed('pencil')
+    d = 2.0
+    x = filt(noise(d, sr), sr, 1200, 7000) + 0.6 * filt(noise(d, sr), sr, 2800, 4500, soft=2)
+    grit = np.abs(filt(noise(d, sr), sr, 150, 700))                 # 흑연이 결에 걸렸다 풀리는 거친 떨림
+    grit = 0.45 + grit / np.mean(grit) * 0.55
+    sway = 1 + 0.15 * filt(noise(d, sr), sr, 0, 6) / 0.02          # 누르는 힘이 천천히 조금 바뀜
+    S['pencil'] = x * grit * np.clip(sway, 0.7, 1.3)
     reseed('save')
     S['save'] = reverb(mix(music_box(midi('G5'), 0.6, sr), np.concatenate([np.zeros(int(0.11 * sr)),
                                                                              music_box(midi('C6'), 0.9, sr)])), sr, 0.8, 0.2)
@@ -406,7 +407,7 @@ def sfx_all(only=None):
 
 LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
     'click': 0.36, 'drop': 0.28, 'undo': 0.28,
-    'scratch_0': 0.3, 'scratch_1': 0.3, 'scratch_2': 0.3, 'scratch_3': 0.3, 'page': 0.38, 'select': 0.38, 'place': 0.4,
+    'pencil': 0.32, 'page': 0.38, 'select': 0.38, 'place': 0.4,
     'deny': 0.42, 'save': 0.5, 'confirm': 0.55, 'delete': 0.42,
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,

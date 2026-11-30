@@ -52,6 +52,37 @@ def sfx(name, vol=1.0):
     w.play()
 
 
+class Loop:
+    """누르고 있는 동안 끊김 없이 도는 효과음 (그리기 사각). set(v) 로 크기를 매 프레임 바꾸고 stop() 으로 끈다."""
+
+    def __init__(self, name):
+        self.ch = -1
+        if not _on():
+            return
+        from sdl2.sdlmixer import Mix_PlayChannel, Mix_Volume
+        try:
+            key = '~loop~' + name
+            if key not in _wavs:
+                _wavs[key] = _p.load_wav(os.path.join(DIR, 'sfx', name + '.wav'))
+        except IOError:
+            return
+        self.ch = Mix_PlayChannel(-1, _wavs[key].wav, -1)
+        if self.ch >= 0:
+            Mix_Volume(self.ch, 0)
+
+    def set(self, vol):
+        if self.ch >= 0:
+            from sdl2.sdlmixer import Mix_Volume
+            Mix_Volume(self.ch, int(128 * settings.get('sfx_volume') * max(0.0, min(1.0, vol))))
+
+    def stop(self):
+        if self.ch >= 0:
+            from sdl2.sdlmixer import Mix_HaltChannel, Mix_Volume
+            Mix_HaltChannel(self.ch)
+            Mix_Volume(self.ch, 128)   # 이 채널을 다음에 쓸 다른 효과음은 제 크기로
+            self.ch = -1
+
+
 def bgm(name):
     """배경음을 name 으로 (같으면 그대로, None 이면 끈다)."""
     global current
