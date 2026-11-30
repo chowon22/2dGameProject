@@ -81,7 +81,9 @@ def draw_bars(now, base, x, y, w=220, gap=40, label_w=58, show_buff=False):
         c = ELEMENT_INK[el]
         image('prepare', f'ink_{c}.png').draw(bx + 8, y, 16, 19)
         text.draw(stats.ELEMENT_NAMES[el], bx + 22, y - 1, 20, INK)
-        _bar(bx + 50, y, w - 50, now.get('strength', 0), painter.RGB[c])
+        s = now.get('strength', 0)
+        top = max(2.0, s)                 # 200% 까지 보이고, 넘치면 막대 끝이 늘어난다. 눈금 = 100% (원소 효과)
+        _bar(bx + 50, y, w - 50, s / top, painter.RGB[c], tick=1.0 / top, step=0.1 / top)
         text.draw(f'{round(now.get("strength", 0) * 100)}%', bx + w + 10, y - 1, 18, SOFT)
     else:
         text.draw('없음', bx, y - 1, 18, SOFT)
