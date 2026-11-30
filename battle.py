@@ -80,6 +80,7 @@ BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 
 CHAIN_POWER = 0.3     # 번개: 두 번째 징의 피해 배율 (첫 번째는 원래대로)
 FREEZE_CHANCE = 0.4   # 얼음: 맞히면 얼릴 확률
 THAW_CHANCE = 0.5     # 얼림: 제 차례에 얼음을 깨고 움직일 확률
+EFFECT_STRENGTH = 1.0  # 원소 효과는 원소 세기가 이만큼(100%)은 돼야 나간다 (상성 배율은 세기와 상관없이)
 GROW_RATE = 0.08      # 풀: 턴이 끝날 때마다 최대 체력의 이만큼 회복
 POISON_TURNS = 3      # 독: 이만큼 턴 동안
 POISON_RATE = 0.25    # 독: 턴이 끝날 때마다 (건 아군 공격력 x 이만큼) 피해
@@ -535,8 +536,8 @@ class Battle:
         return dict(r, kind='attack')
 
     def effect(self, f):
-        """f 의 원소 효과 (아군만): 'fire' / 'grass' / 'water' / 'lightning' / 'ice' / 'poison' / None."""
-        return f.element if f.side == 'ally' else None
+        """f 의 원소 효과 (아군만, 원소 세기 100% 일 때만): 'fire' / 'grass' / 'water' / 'lightning' / 'ice' / 'poison' / None."""
+        return f.element if f.side == 'ally' and f.strength >= EFFECT_STRENGTH else None
 
     def chain(self, f, t, slot, skill):
         """번개 두 번째 징: t 가 서 있던 칸(slot) 옆의 적 하나, 없으면 t 에게 CHAIN_POWER 로. 칠 상대가 없으면 None."""

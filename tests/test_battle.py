@@ -621,7 +621,7 @@ class TowerTest(unittest.TestCase):
 class ElementEffectTest(unittest.TestCase):
     """원소 효과: 아군이 칠 때만. 불 바로 화상, 번개 징징, 얼음 얼림."""
     def make(self, element, enemy_slots, hp=100, seed=1):
-        hero = battle.Fighter('ally', 0, {'hp': 100, 'atk': 20, 'role': 'ranged', 'element': element, 'strength': 0})
+        hero = battle.Fighter('ally', 0, {'hp': 100, 'atk': 20, 'role': 'ranged', 'element': element, 'strength': 1.0})
         foes = [battle.Fighter('enemy', s, {'hp': hp, 'atk': 1}) for s in enemy_slots]
         return battle.Battle([hero], foes, random.Random(seed)), hero, foes
 
@@ -652,7 +652,7 @@ class ElementEffectTest(unittest.TestCase):
         self.assertIsNone(b.scorch(hero, foe))                          # 이미 쓰러졌으면 없음
 
     def test_deferred_scorch_breaks_core(self):
-        b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'fire', 'strength': 0}], [0])
+        b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'fire', 'strength': 1.0}], [0])
         b.defer_scorch = True
         hero, core = b.allies[0], p['chief_core']
         p['chief_flame'].hp = p['chief_vine'].hp = p['chief_wings'].hp = 0
@@ -660,7 +660,7 @@ class ElementEffectTest(unittest.TestCase):
         r = b.execute(b.action(hero, 'attack', core))
         self.assertTrue(r['killed'])                                    # 첫 피해로 끝났으면 화상은 없다
         self.assertIsNone(b.scorch(hero, core))
-        b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'fire', 'strength': 0}], [0])
+        b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'fire', 'strength': 1.0}], [0])
         b.defer_scorch = True
         hero, core = b.allies[0], p['chief_core']
         p['chief_flame'].hp = p['chief_vine'].hp = 0
@@ -669,6 +669,14 @@ class ElementEffectTest(unittest.TestCase):
         s = b.scorch(hero, core)                                        # 화상 피해로 핵이 쓰러지면 남은 부위도 무너진다
         self.assertTrue(s['killed'])
         self.assertEqual(s['fallen'], [p['chief_wings']])
+
+    def test_effect_needs_full_strength(self):
+        b, hero, (foe,) = self.make('fire', [1])
+        hero.strength = 0.99                                            # 원소 세기 100% 가 안 되면 원소 효과는 없다
+        self.assertIsNone(b.effect(hero))
+        hero.strength = 1.0
+        self.assertEqual(b.effect(hero), 'fire')
+        self.assertIsNone(b.effect(foe))                                # 적은 원소 효과가 없다
 
     def test_grass_grows_each_round(self):
         b, hero, (foe,) = self.make('grass', [1])
@@ -715,7 +723,7 @@ class ElementEffectTest(unittest.TestCase):
         self.assertNotIn('poison', foe.statuses(b.round))
 
     def test_poison_kill_breaks_core(self):
-        b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'poison', 'strength': 0}], [0])
+        b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'poison', 'strength': 1.0}], [0])
         core = p['chief_core']
         core.poison = [[3, 5]]
         core.hp = 5
