@@ -368,6 +368,20 @@ def sfx_all(only=None):
     st_ = t(0.45)
     S['slow'] = np.sin(2 * np.pi * np.cumsum(np.interp(st_, [0, 0.45], [520, 180]) * (1 + 0.04 * np.sin(2 * np.pi * 7 * st_))) / sr) \
         * env(len(st_), sr, 0.01, 0.3, 0.5, 0.12) * 0.5
+    # 물 (약화 + 느려짐): 물을 뒤집어쓰는 '촤' + 둥근 '퐁' + 뒤따라 똑똑 떨어지는 물방울 (음이 올라가는 짧은 사인)
+    reseed('soak')
+    sk = np.zeros(int(0.7 * sr))
+    wash_ = filt(noise(0.3, sr), sr, 500, 5000) * np.exp(-t(0.3) / 0.07) * np.minimum(1, t(0.3) / 0.004) * 0.55
+    pt = t(0.16)
+    plop = np.sin(2 * np.pi * np.cumsum(np.interp(pt, [0, 0.03, 0.16], [260, 520, 430])) / sr) * np.exp(-pt / 0.045) * 0.8
+    sk[:len(wash_)] += wash_
+    sk[:len(plop)] += plop
+    for i, (at, f0) in enumerate(((0.22, 1150), (0.36, 980), (0.5, 1250))):
+        dt_ = t(0.05)
+        d_ = np.sin(2 * np.pi * np.cumsum(f0 * (1 + 0.9 * dt_ / 0.05)) / sr) * np.exp(-dt_ / 0.012) * (0.35 - 0.07 * i)
+        s0 = int(at * sr)
+        sk[s0:s0 + len(d_)] += d_[:len(sk) - s0]
+    S['soak'] = reverb(sk, sr, 0.7, 0.22)
     reseed('thaw')
     S['thaw'] = mix(*[np.concatenate([np.zeros(int(rng.uniform(0, 0.08) * sr)),
                                       filt(noise(0.03, sr), sr, 2500, 11000) * np.exp(-t(0.03) / 0.006) * rng.uniform(0.4, 1)])
@@ -418,7 +432,7 @@ LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
     'stir_0': 0.5, 'stir_1': 0.5, 'stir_2': 0.5,
-    'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'zap': 0.5, 'freeze': 0.5, 'thaw': 0.45, 'poison': 0.5, 'grow': 0.45, 'slow': 0.42, 'win': 0.8, 'lose': 0.7,
+    'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'zap': 0.5, 'freeze': 0.5, 'thaw': 0.45, 'poison': 0.5, 'grow': 0.45, 'slow': 0.42, 'soak': 0.5, 'win': 0.8, 'lose': 0.7,
 }
 
 
