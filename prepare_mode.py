@@ -20,6 +20,7 @@ import painter
 import save_data
 import stages
 import text
+import ui_color
 import party_view
 import title_mode
 from assets import exists, image
@@ -200,7 +201,7 @@ def draw_boy():
 
 
 def draw_hud():
-    hud.draw(HUD_W / 2 + 14, 646, HUD_W, hud.h)   # 잉크 여덟 가지가 들어가게 옆으로 늘린다
+    ui_color.draw(hud, 'draw', HUD_W / 2 + 14, 646, HUD_W, hud.h)   # 가진 색 잉크만큼 흑백 ↔ 컬러   # 잉크 여덟 가지가 들어가게 옆으로 늘린다
     # 남은 잉크: 내 유닛에 놓은 유닛들에 드는 만큼 빠져 있다 (빼면 돌아온다)
     ink = save_data.ink_left(save_data.current) if save_data.current else {c: 0 for c in INK_COLORS}
     for i, c in enumerate(INK_COLORS):
@@ -214,9 +215,7 @@ def draw_toast():
         return
     msg, left = toast
     a = min(1.0, left / 0.4, (TOAST_TIME - left) / 0.15)
-    toast_img.opacify(a)
-    toast_img.draw(W / 2, 470)
-    toast_img.opacify(1)
+    ui_color.draw(toast_img, 'draw', W / 2, 470, alpha=a)
     text.draw(msg, W / 2, 472, 30, INK, 'c', alpha=a)
 
 

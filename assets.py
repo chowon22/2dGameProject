@@ -1,5 +1,6 @@
 """image 폴더의 이미지를 경로로 불러오고, 같은 파일은 한 번만 읽는다."""
 import os
+import tempfile
 
 from pico2d import load_image
 
@@ -69,4 +70,28 @@ def image(*parts):
     path = _resolve(parts)
     if path not in _cache:
         _cache[path] = load_image(path)
+        _paths[id(_cache[path])] = path
     return _cache[path]
+
+
+_paths = {}     # 불러온 이미지 → 파일 경로 (흑백판을 만들 때)
+_grays = {}
+GRAY_DIR = os.path.join(tempfile.gettempdir(), 'whatareyoudoink_gray')   # 흑백판 그림 (게임이 만들어 쓰는 임시 파일)
+
+
+def gray_of(img):
+    """image() 로 불러온 이미지의 흑백판 (색을 빼앗긴 세상의 UI). 처음 한 번 임시 폴더에 만들어 둔다. 모르면 None."""
+    path = _paths.get(id(img))
+    if path is None:
+        return None
+    if path not in _grays:
+        from PIL import Image
+        rel = os.path.relpath(path, IMAGE_DIR)
+        out = os.path.join(GRAY_DIR, rel)
+        if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(path):
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            src = Image.open(path).convert('RGBA')
+            g = src.convert('L')
+            Image.merge('RGBA', (g, g, g, src.getchannel('A'))).save(out)
+        _grays[path] = load_image(out)
+    return _grays[path]

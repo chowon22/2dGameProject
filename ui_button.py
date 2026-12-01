@@ -1,8 +1,9 @@
-"""분필로 그린 버튼. 마우스를 올리면 원소 색으로 칠해지고 살짝 커진다."""
+"""분필로 그린 버튼. 마우스를 올리면 원소 색으로 칠해지고 살짝 커진다. 색은 가진 색 잉크만큼 흑백 ↔ 컬러 (ui_color)."""
 import math
 
 import game_framework
 import sound
+import ui_color
 from assets import image
 
 HIT_MARGIN_W, HIT_MARGIN_H = 36, 32  # 이미지 둘레의 빛 번짐 여백은 클릭 범위에서 뺀다
@@ -44,8 +45,5 @@ class Button:
         img = self.hover_image if self.hovered else self.normal
         bob = math.sin(self.t * 2.2) * 2.5
         tilt = math.sin(self.t * 1.7) * 0.015 if self.hovered else 0.0
-        if alpha < 1:
-            img.opacify(alpha)
-        img.composite_draw(tilt, '', self.x, self.y + bob, img.w * self.scale, img.h * self.scale)
-        if alpha < 1:
-            img.opacify(1)
+        # 가진 색 잉크만큼 흑백 ↔ 컬러 (ui_color)
+        ui_color.draw(img, 'composite_draw', tilt, '', self.x, self.y + bob, img.w * self.scale, img.h * self.scale, alpha=alpha)

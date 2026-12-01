@@ -7,6 +7,7 @@ pause / resume 은 push_mode / pop_mode 를 쓸 때만 필요하다.
 import time
 
 import sound
+import ui_color
 
 running = False
 stack = []
@@ -69,6 +70,7 @@ def run(start_mode):
         if not running:
             break
         mode.update()
+        ui_color.update(frame_time)   # UI 색이 가진 색 잉크 쪽으로 천천히
         mode.draw()
         now = time.time()
         frame_time = min(now - current, 0.1)  # 창을 끌 때 같은 긴 멈춤 뒤 순간이동 방지
