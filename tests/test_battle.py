@@ -754,7 +754,7 @@ class ElementEffectTest(unittest.TestCase):
         b, hero, (foe,) = self.make('lightning', [1])
         r = b.execute(b.action(hero, 'attack', foe))
         self.assertIs(r['chain']['target'], foe)                        # 옆에 아무도 없으면 대상에게 두 번
-        self.assertEqual(foe.hp, 100 - 20 - 6)
+        self.assertEqual(foe.hp, 100 - 20 - round(20 * battle.CHAIN_POWER))
 
     def test_lightning_chain_after_kill(self):
         b, hero, (foe, side) = self.make('lightning', [1, 0], hp=10)
