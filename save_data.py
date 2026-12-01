@@ -136,11 +136,11 @@ def delete(slot, folder=None):
 
 
 def summary(slot, folder=None):
-    """선택 화면용 요약: {'slot', 'stage', 'play_time', 'saved_at', 'ink_total'} 또는 None (빈 슬롯)."""
+    """선택 화면용 요약: {'slot', 'progress', 'play_time', 'saved_at', 'ink_total'} 또는 None (빈 슬롯)."""
     data = load(slot, folder)
     if data is None:
         return None
-    return {'slot': slot, 'stage': data['stage'], 'play_time': data['play_time'], 'saved_at': data['saved_at'],
+    return {'slot': slot, 'progress': progress_name(data), 'play_time': data['play_time'], 'saved_at': data['saved_at'],
             'ink_total': sum(data['ink'].values())}
 
 
@@ -403,8 +403,18 @@ def format_saved_at(t):
     return time.strftime('%Y.%m.%d %H:%M', time.localtime(t))
 
 
-def stage_name(stage):
-    return '여정을 떠나기 전' if stage == 0 else f'여정 {stage}단계'
+def progress_name(data):
+    """세이브 카드 제목: 깬 스테이지로 본 지금 에피. 아무것도 안 깼으면 '여정을 떠나기 전', 마지막까지 깼으면 '여정 끝'."""
+    import stages
+    if not stages.cleared(data):
+        return '여정을 떠나기 전'
+    ws = stages.worlds()
+    if stages.is_cleared(data, f"{ws[-1]['id']}-{stages.STAGES_PER_WORLD}"):
+        return '여정 끝'
+    w = stages.current_world(data)
+    name = next(x['name'] for x in ws if x['id'] == w)
+    return f'에피 {w} | {name}'
+
 
 def mix_open(data, color):
     """섞은 잉크 color 를 만들 수 있게 열렸는가 (하양은 에피 MIX_WORLD 가 열려야)."""

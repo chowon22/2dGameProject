@@ -183,7 +183,7 @@ def draw_card(slot, card):
         put('비어 있음', TEXT_X + 6, 14, 34, INK)
         put('새 게임', TEXT_X + 6, -22, 24, SOFT)
         return
-    put(save_data.stage_name(info['stage']), TEXT_X + 6, 14, 34, INK)
+    put(info['progress'], TEXT_X + 6, 14, 34, INK)
     detail = (f'플레이 {save_data.format_play_time(info["play_time"])}  |  '
               f'잉크 {info["ink_total"]}  |  {save_data.format_saved_at(info["saved_at"])}')
     put(detail, TEXT_X + 6, -22, 22, SOFT)

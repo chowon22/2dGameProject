@@ -168,8 +168,14 @@ class SaveDataTest(unittest.TestCase):
     def test_format(self):
         self.assertEqual(save_data.format_play_time(59), '0분')
         self.assertEqual(save_data.format_play_time(125 * 60), '2시간 5분')
-        self.assertEqual(save_data.stage_name(0), '여정을 떠나기 전')
-        self.assertEqual(save_data.stage_name(3), '여정 3단계')
+
+    def test_progress_name(self):
+        data = {'cleared': []}
+        self.assertEqual(save_data.progress_name(data), '여정을 떠나기 전')
+        data['cleared'] = ['0-1', '0-7', '1-7', '2-3']
+        self.assertEqual(save_data.progress_name(data), '에피 2 | 덩굴 늪')
+        data['cleared'].append('7-7')
+        self.assertEqual(save_data.progress_name(data), '여정 끝')
 
 
 if __name__ == '__main__':
