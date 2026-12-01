@@ -1,6 +1,7 @@
 """save_data 테스트.  실행: python -m unittest discover tests"""
 import json
 import os
+import pickle
 import sys
 import tempfile
 import unittest
@@ -105,6 +106,35 @@ class SaveDataTest(unittest.TestCase):
         with open(os.path.join(self.dir, 'slot_2.json'), 'w', encoding='utf-8') as f:
             json.dump({'stage': 0}, f)
         self.assertFalse(save_data.load(2, self.dir)['intro_seen'])
+
+    def test_saves_with_pickle(self):
+        data = save_data.new_game(1, self.dir, now=0.0)
+        data['ink']['red'] = 7
+        save_data.save_current(self.dir, now=1.0)
+        self.assertTrue(os.path.exists(os.path.join(self.dir, 'slot_1.pkl')))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'slot_1.json')))
+        with open(os.path.join(self.dir, 'slot_1.pkl'), 'rb') as f:
+            self.assertEqual(pickle.load(f)['ink']['red'], 7)
+        self.assertEqual(save_data.load(1, self.dir)['ink']['red'], 7)
+
+    def test_old_json_moves_to_pickle(self):
+        """예전 JSON 세이브: 그대로 불러오고, 저장하면 .pkl 로 옮기고 .json 은 지운다."""
+        with open(os.path.join(self.dir, 'slot_3.json'), 'w', encoding='utf-8') as f:
+            json.dump({'stage': 2, 'unlock_all': True, 'cleared': ['0-1']}, f)
+        self.assertTrue(save_data.exists(3, self.dir))
+        data = save_data.continue_game(3, self.dir, now=0.0)
+        self.assertEqual((data['stage'], data['unlock_all'], data['cleared']), (2, True, ['0-1']))
+        save_data.save_current(self.dir, now=1.0)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'slot_3.json')))
+        again = save_data.load(3, self.dir)
+        self.assertEqual((again['stage'], again['unlock_all'], again['cleared']), (2, True, ['0-1']))
+
+    def test_broken_pickle_is_empty(self):
+        with open(os.path.join(self.dir, 'slot_2.pkl'), 'wb') as f:
+            f.write(bytes([128, 5]) + b'not a pickle')
+        self.assertIsNone(save_data.load(2, self.dir))
+        save_data.delete(2, self.dir)
+        self.assertFalse(save_data.exists(2, self.dir))
 
     def test_bad_slot(self):
         with self.assertRaises(ValueError):

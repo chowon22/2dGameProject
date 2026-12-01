@@ -1,4 +1,6 @@
-"""세이브 파일. 슬롯마다 data/saves/slot_<n>.json 하나 (PRD 9.2 #11: 데이터는 JSON으로 분리).
+"""세이브 파일. 슬롯마다 data/saves/slot_<n>.pkl 하나 (pickle 모듈로 dict 를 그대로 저장).
+예전 세이브(slot_<n>.json)도 읽는다. 그 슬롯을 다음에 저장할 때 .pkl 로 바꾸고 .json 은 지운다.
+(pickle 은 불러올 때 파일 속 코드를 실행할 수 있으니, 남이 준 세이브 파일은 넣지 않는다)
 
 pico2d 와 무관한 순수 로직이라 따로 테스트할 수 있다 (tests/test_save_data.py).
 
@@ -16,6 +18,7 @@ import glob
 import json
 import math
 import os
+import pickle
 import shutil
 import time
 
@@ -32,7 +35,24 @@ _session_start = None  # 플레이 시간을 재기 시작한 시각
 
 
 def _path(slot, folder=None):
+    return os.path.join(folder or DIR, f'slot_{slot}.pkl')
+
+
+def _old_path(slot, folder=None):
+    """예전 JSON 세이브 자리 (불러오기만, 저장하면 .pkl 로 옮긴다)."""
     return os.path.join(folder or DIR, f'slot_{slot}.json')
+
+
+def _read(slot, folder=None):
+    """세이브 파일 내용 (dict). .pkl 이 있으면 그것, 없으면 예전 .json. 없거나 깨졌으면 None."""
+    try:
+        if os.path.exists(_path(slot, folder)):
+            with open(_path(slot, folder), 'rb') as f:
+                return pickle.load(f)
+        with open(_old_path(slot, folder), encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError, EOFError, pickle.UnpicklingError, AttributeError, ImportError, IndexError, TypeError):
+        return None
 
 
 def _check(slot):
@@ -62,17 +82,13 @@ def blank(slot, now=None):
 
 
 def exists(slot, folder=None):
-    return os.path.exists(_path(slot, folder))
+    return os.path.exists(_path(slot, folder)) or os.path.exists(_old_path(slot, folder))
 
 
 def load(slot, folder=None):
     """세이브를 읽는다. 없거나 깨졌으면 None. 빠진 항목은 새 게임 값으로 채운다."""
     _check(slot)
-    try:
-        with open(_path(slot, folder), encoding='utf-8') as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return None
+    data = _read(slot, folder)
     if not isinstance(data, dict):
         return None
     full = blank(slot, data.get('created_at'))
@@ -96,17 +112,22 @@ def write(data, folder=None):
     folder = folder or DIR
     os.makedirs(folder, exist_ok=True)
     tmp = _path(slot, folder) + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    with open(tmp, 'wb') as f:
+        pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
     os.replace(tmp, _path(slot, folder))
+    try:   # 예전 JSON 세이브는 이제 .pkl 로 옮겨졌다
+        os.remove(_old_path(slot, folder))
+    except FileNotFoundError:
+        pass
 
 
 def delete(slot, folder=None):
     _check(slot)
-    try:
-        os.remove(_path(slot, folder))
-    except FileNotFoundError:
-        pass
+    for path in (_path(slot, folder), _old_path(slot, folder)):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
     shutil.rmtree(units_dir(slot, folder), ignore_errors=True)
     global current
     if current and current['slot'] == slot:
