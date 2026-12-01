@@ -18,10 +18,11 @@ from pico2d import (clear_canvas, update_canvas, get_events, hide_cursor,
 import game_framework
 import painter
 import save_data
+import stages
 import text
 import party_view
 import title_mode
-from assets import image
+from assets import exists, image
 from title_effects import InkSplash
 from ui_button import Button
 
@@ -95,9 +96,20 @@ def back_to_title():
     game_framework.change_mode(title_mode)
 
 
+def episode_layers():
+    """지금 에피에 맞는 배경 층 (stages.current_world). 에피 1~7 은 그 에피 전투 배경(tools/gen_battle_bg.py),
+    흘러가는 층은 이음매 없는 *_tile.png. 에피 0 이나 그림이 없으면 준비 화면 배경."""
+    w = stages.current_world(save_data.current) if save_data.current else 0
+    out = {}
+    for name in ('sky', 'far', 'mid', 'ground'):
+        mine = f'w{w}_{name}.png' if name == 'sky' else f'w{w}_{name}_tile.png'
+        out[name] = image('battle', mine) if w > 0 and exists('battle', mine) else image('prepare', name + '.png')
+    return out
+
+
 def init():
     global layers, boys, buttons, splashes, fade, shadow, hud, toast_img, ink_icons, t, scroll, toast
-    layers = {name: image('prepare', name + '.png') for name in ('sky', 'far', 'mid', 'ground')}
+    layers = episode_layers()
     boys = [image('prepare', f'boy_line_{i}.png') for i in range(3)]
     shadow = image('prepare', 'shadow.png')
     hud = image('prepare', 'hud.png')

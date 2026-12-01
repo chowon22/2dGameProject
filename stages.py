@@ -84,6 +84,12 @@ def is_cleared(data, sid):
     return sid in cleared(data)
 
 
+def current_world(data):
+    """지금 에피: 마지막 스테이지를 아직 못 깬 첫 에피 (다 깼으면 마지막 에피). 준비 화면 배경을 고른다."""
+    ws = [w['id'] for w in worlds()]
+    return next((w for w in ws if not is_cleared(data, f'{w}-{STAGES_PER_WORLD}')), ws[-1])
+
+
 def world_unlocked(data, world):
     return world == 0 or data.get('unlock_all') or is_cleared(data, f'{world - 1}-{STAGES_PER_WORLD}')
 
