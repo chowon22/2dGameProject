@@ -3,6 +3,7 @@
 - 월드 0 ~ 7, 월드마다 스테이지 'w-1' ~ 'w-7' (아직 데이터가 없는 월드는 '준비 중')
 - 스테이지 열림: 월드의 첫 스테이지는 그 월드가 열리면, 다음 스테이지는 앞 스테이지를 깨면. 월드 w 는 월드 w-1 의 마지막 스테이지를 깨면
   (세이브에 unlock_all 이 켜져 있으면 다 열린다)
+- 잉크 드롭: monsters.json drop x DROP_RATE
 - 난이도: 에피 2 부터 적 체력·공격에 hard(에피) 를 곱한다
 - enemies(sid): 스테이지 적들 (몬스터 능력치 x 스테이지 level, 자리 0~5 — 내 유닛 자리와 같은 배치)
 - add_ink(data, drop): 몬스터를 쓰러뜨릴 때마다 떨어뜨린 잉크를 바로 더한다
@@ -17,6 +18,7 @@ import stats
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
 STAGES_PER_WORLD = 7
 FIRST_CLEAR_BONUS = 0.5                    # 첫 클리어 보너스: 스테이지 전체 드롭의 이만큼 더
+DROP_RATE = 0.5                            # 몬스터가 떨어뜨리는 잉크 배율 (monsters.json drop x 이만큼)
 HARD_FROM, HARD_STEP = 2, 0.2              # 에피 2 부터 적 체력·공격 x (1 + HARD_STEP x (에피 - 1)): 2 는 1.2, 7 은 2.2
 _data = {}
 
@@ -61,7 +63,7 @@ def enemies(sid):
         out.append({'mid': mid, 'name': m['name'], 'image': tuple(m['image']), 'scale': m.get('scale', 1.0),
                     'slot': slot, 'hp': hp, 'atk': atk, 'buff': round(m.get('buff', 0) * level, 1), 'speed': m.get('speed', 5),
                     'reach': m.get('reach', 'near'), 'element': m.get('element'), 'strength': 0.5,
-                    'drop': dict(m.get('drop', {})), 'power': stats.power(hp, atk), 'role': m.get('role', 'monster'),
+                    'drop': {c: max(1, round(n * DROP_RATE)) for c, n in m.get('drop', {}).items()}, 'power': stats.power(hp, atk), 'role': m.get('role', 'monster'),
                     'attack': m.get('attack', 'basic'), 'pattern': m.get('pattern'), 'passive': m.get('passive', False),
                     'boss': m.get('boss'), 'core': m.get('core', False), 'guard': m.get('guard', False),
                     'part': m.get('part'), 'stack': m.get('stack'), 'dist': m.get('dist'), 'boss_name': m.get('boss_name'),
