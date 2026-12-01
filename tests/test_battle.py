@@ -206,6 +206,43 @@ class BattleTest(unittest.TestCase):
         sup.hp = 1
         self.assertFalse(b.usable(sup, 'share'))                       # 깎을 체력이 없으면 못 쓴다
 
+    def test_scatter(self):
+        foe = {'hp': 100, 'atk': 1, 'passive': True}
+        b = self.make([{'hp': 10, 'atk': 20, 'role': 'ranged'}], [foe, foe, foe], enemy_slots=[0, 2, 4])
+        archer = b.allies[0]
+        self.assertEqual(archer.skills, ['scatter', 'aim'])
+        self.assertFalse(b.plan(archer, 'skill', b.enemies[0], 'scatter'))   # 범위라 대상 없이
+        self.assertTrue(b.plan(archer, 'skill', None, 'scatter'))
+        r = next(b.execute(a) for a in b.queue() if a['actor'] is archer)
+        self.assertEqual(r['kind'], 'area')
+        self.assertEqual([e.hp for e in b.enemies], [90, 90, 90])            # 닿는 적 모두 평타의 절반
+        b.end_round()
+        self.assertFalse(b.usable(archer, 'scatter'))                        # 2턴에 한 번
+        b.end_round()
+        self.assertTrue(b.usable(archer, 'scatter'))
+
+    def test_aim(self):
+        foe = {'hp': 100, 'atk': 1, 'passive': True}
+        b = self.make([{'hp': 10, 'atk': 20, 'role': 'ranged'}], [foe, foe])
+        archer = b.allies[0]
+        e0, e1 = b.enemies
+        self.assertFalse(b.plan(archer, 'skill', e1, 'aim'))                 # 처음엔 대상 없이 모은다
+        self.assertTrue(b.plan(archer, 'skill', None, 'aim'))
+        self.assertEqual(b.plans[archer]['kind'], 'charge')
+        self.play(b)
+        self.assertEqual(archer.charging, 'aim')
+        self.assertEqual((e0.hp, e1.hp), (100, 100))
+        self.assertFalse(b.plan(archer, 'skill', None, 'aim'))               # 다음 턴엔 적 하나를 골라 쏜다
+        self.assertTrue(b.plan(archer, 'skill', e1, 'aim'))
+        self.play(b)
+        self.assertEqual(e1.hp, 50)                                          # 평타의 2.5배
+        self.assertIsNone(archer.charging)
+        b.plan(archer, 'skill', None, 'aim')                                 # 모은 뒤 다른 행동을 하면 흩어진다
+        self.play(b)
+        b.plan(archer, 'defend')
+        self.play(b)
+        self.assertIsNone(archer.charging)
+
     def test_plan_any_order(self):
         b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}, {'hp': 10, 'atk': 1, 'role': 'tank'},
                        {'hp': 10, 'atk': 1, 'role': 'ranged'}], [{'hp': 10, 'atk': 1}])
@@ -363,6 +400,7 @@ class BattleTest(unittest.TestCase):
         self.assertIn('taunt', tank.skills)
         self.assertNotIn('taunt', melee.skills)
         self.assertIn('skill', b.kinds(tank))
+        ranged.skills = []
         self.assertNotIn('skill', b.kinds(ranged))                # 스킬이 없으면 스킬 행동도 없다
         self.assertFalse(b.plan(tank, 'attack', None, 'taunt'))   # 도발은 공격이 아니라 스킬
         self.assertFalse(b.plan(tank, 'skill', b.enemies[0], 'taunt'))   # 도발은 대상 없이

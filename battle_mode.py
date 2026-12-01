@@ -454,7 +454,8 @@ def pick_skill(s):
     if s == 'support':   # 지원: 도울 아군을 고른다
         mode = 'support'
         return
-    if f and s != 'basic' and battle_state.self_skill(s):   # 자기에게 쓰는 스킬 (도발): 대상 없이 바로
+    if f and s != 'basic' and (battle_state.self_skill(s) or battle_state.area(s)
+                               or battle_state.charge_start(f, s)):   # 도발·흩뿌리기·조준 준비: 대상 없이 바로
         commit(f, 'skill', None, s)
         return
     skill, mode = s, 'attack'
@@ -720,6 +721,10 @@ def apply_hit():
         sound.sfx(AREA_SOUND.get(r['skill'], 'hit'))
         for h in r['hits']:
             show_hit(a, h)
+            if h.get('scorch_due') and not h['killed']:   # 불 원소 아군의 범위: 맞은 적마다 잠깐 뒤 화상 피해
+                f, tgt = a['actor'], h['target']
+                a['later'].append([a['t'] + SCORCH_DELAY, lambda f=f, tgt=tgt: do_scorch(f, tgt)])
+                a['end'] = max(a.get('end', a['dur']), a['t'] + SCORCH_DELAY + SCORCH_TAIL)
         if r['skill'] != 'splash':   # 물방울 뿌리기는 물방울이 날아가니 따로 안 적는다
             word = '앞줄 전체' if battle.SKILLS[r['skill']]['area'] == 'front' else '전체'
             popups.append([f'{battle.SKILLS[r["skill"]]["name"]}  {word}', av['x'], av['y'] + 90, 1.4, WARN])
@@ -1406,6 +1411,8 @@ def plan_text(p):
         return '위로 이동' if tgt < f.slot else '아래로 이동'
     if p['kind'] == 'skill':
         return battle.SKILLS[p['skill']]['name']
+    if p['kind'] == 'charge':
+        return battle.SKILLS[p['skill']]['name'] + ' 준비'
     return word
 
 
@@ -1449,19 +1456,23 @@ def draw_arrow():
     av = view_of(anim['actor'])
     rig = av.get('rig')
     sx, sy, _ = rig.arrow_launch(av['x'], av['y']) if rig else (av['x'] + 30, av['y'] + 60, 0.0)
-    if anim['target'] is not None:
-        tx, ty = aim_point(view_of(anim['target']))
+    act = anim['act']
+    if act['kind'] == 'skill' and battle_state.area(act['skill']):   # 흩뿌리기: 닿는 적마다 한 발씩
+        aims = [aim_point(view_of(x)) for x in battle_state.area_targets(anim['actor'], act['skill'])]
+    elif anim['target'] is not None:
+        aims = [aim_point(view_of(anim['target']))]
     else:   # 빈칸으로 날아간다
         tx, ty = target_xy(anim)
-        ty += 60
-    x = sx + (tx - sx) * u
-    y = sy + (ty - sy) * u + ARROW_ARC * 4 * u * (1 - u)
-    heading = math.atan2((ty - sy) + ARROW_ARC * 4 * (1 - 2 * u), tx - sx)
+        aims = [(tx, ty + 60)]
     piece = rig.arrow() if rig else None
-    if piece:
-        piece['tex'].composite_draw(piece['angle'] + heading, '', round(x), round(y), piece['tex'].w, piece['tex'].h)
-    else:   # 화살을 안 그렸으면 잉크 방울이 날아간다
-        image('common', 'ink_drop_blue.png').draw(x, y, 24, 24)
+    for tx, ty in aims:
+        x = sx + (tx - sx) * u
+        y = sy + (ty - sy) * u + ARROW_ARC * 4 * u * (1 - u)
+        heading = math.atan2((ty - sy) + ARROW_ARC * 4 * (1 - 2 * u), tx - sx)
+        if piece:
+            piece['tex'].composite_draw(piece['angle'] + heading, '', round(x), round(y), piece['tex'].w, piece['tex'].h)
+        else:   # 화살을 안 그렸으면 잉크 방울이 날아간다
+            image('common', 'ink_drop_blue.png').draw(x, y, 24, 24)
 
 
 def draw_hud():

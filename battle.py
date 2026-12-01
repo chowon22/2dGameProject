@@ -19,6 +19,9 @@
   · 근딜 흡혈(스킬, 적에게): 평타의 DRAIN_POWER 피해, 실제로 깎은 체력의 DRAIN_RATE 만큼 자기 체력 회복
   · 서포터 생명 나눔(스킬, 자기에게): 지금 체력의 SHARE_COST 를 깎고, 깎은 양의 SHARE_GIVE 만큼 다른 아군 모두를 치료.
     SHARE_COOLDOWN 턴에 한 번 (cooldown 스킬은 쓴 턴부터 그만큼 지나야 다시 쓴다)
+  · 원딜 흩뿌리기(스킬, 범위): 닿는 적 모두에게 평타의 SCATTER_POWER. SCATTER_COOLDOWN 턴에 한 번
+  · 원딜 조준 사격(스킬, 모으기): 고른 턴은 대상 없이 힘을 모으고(수비 단계), 다음 턴 스킬로 적 하나를 골라
+    평타의 AIM_POWER. 모은 뒤 다른 행동을 하거나 눈부심으로 헛치면 힘이 흩어진다
   · 넘기기: 아무것도 안 함
 - 해내기 (queue 순서대로 prepare → execute): 이동 → 수비·지원 → 공격. 같은 단계 안에서는 스피드가 빠른 순
   (아군·적 섞어서. 같으면 아군 먼저, 그다음 칸 순). 먼저 쓰러진 유닛은 행동하지 못한다.
@@ -84,6 +87,9 @@ DRAIN_RATE = 0.5      # 실제로 깎은 체력의 이만큼을 자기 체력으
 SHARE_COST = 0.5      # 생명 나눔: 지금 체력의 이만큼을 깎고
 SHARE_GIVE = 0.5      # 깎은 양의 이만큼을 다른 아군 모두에게 채운다 (체력 100 → 50 깎고 모두 25)
 SHARE_COOLDOWN = 3    # 쓴 턴부터 이만큼 턴이 지나야 다시 (3턴에 한 번)
+SCATTER_POWER = 0.5   # 원딜 흩뿌리기: 닿는 적 모두에게 평타의 이만큼
+SCATTER_COOLDOWN = 2  # 흩뿌리기: 2턴에 한 번
+AIM_POWER = 2.5       # 원딜 조준 사격: 한 턴 모으고 다음 턴 평타의 이만큼
 BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 이만큼) 피해. 불 원소 공격의 바로 잇는 화상 피해도
 CHAIN_POWER = 0.5     # 번개: 두 번째 징의 피해 배율 (첫 번째는 원래대로)
 FREEZE_CHANCE = 0.4   # 얼음: 맞히면 얼릴 확률
@@ -105,6 +111,8 @@ SKILLS = {
     'taunt': {'name': '도발', 'self': True},
     'drain': {'name': '흡혈', 'power': DRAIN_POWER, 'reach': None, 'drain': DRAIN_RATE},
     'share': {'name': '생명 나눔', 'self': True, 'cooldown': SHARE_COOLDOWN},
+    'scatter': {'name': '흩뿌리기', 'power': SCATTER_POWER, 'reach': None, 'area': 'all', 'cooldown': SCATTER_COOLDOWN},
+    'aim': {'name': '조준 사격', 'power': AIM_POWER, 'reach': None, 'charge': True},
     'flame': {'name': '불꽃 휘두르기', 'power': 1.0, 'reach': None, 'burn': 2},
     'flame_wave': {'name': '불길 휩쓸기', 'power': 0.7, 'reach': None, 'area': 'front', 'burn': 1},
     'vine': {'name': '덩굴 묶기', 'power': 0.8, 'reach': None, 'bind': True},
@@ -167,7 +175,8 @@ SKILLS = {
 }
 STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화', 'freeze': '얼림', 'slow': '느려짐', 'poison': '독',
                 'blind': '눈부심'}
-ROLE_SKILLS = {'tank': ['taunt'], 'melee': ['drain'], 'support': ['share']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
+ROLE_SKILLS = {'tank': ['taunt'], 'melee': ['drain'], 'support': ['share'],
+               'ranged': ['scatter', 'aim']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
 
 def neighbors(slot):
@@ -366,6 +375,10 @@ class Battle:
             return self.share_cost(f) > 0
         return self.self_skill(skill) or bool(self.targets(f, skill))
 
+    def charge_start(self, f, skill):
+        """모으는 스킬을 이제 막 고른다 (아직 모으지 않았다): 이번 턴은 대상 없이 힘을 모은다."""
+        return bool(SKILLS[skill].get('charge')) and f.charging != skill
+
     def cooldown(self, f, skill):
         """그 스킬을 다시 쓸 수 있을 때까지 남은 턴 (0 이면 지금 쓸 수 있다)."""
         return max(0, f.ready.get(skill, 0) - self.round)
@@ -442,7 +455,9 @@ class Battle:
         if kind == 'skill':
             if skill not in f.skills or not self.usable(f, skill):
                 return False
-            return target is None if self.self_skill(skill) else self.can_hit(f, target, skill)
+            if self.self_skill(skill) or self.charge_start(f, skill) or self.area(skill):
+                return target is None
+            return self.can_hit(f, target, skill)
         if kind == 'support':
             return (target is not None and target.alive and target.side == f.side
                     and self.afford(self.support_cost(f, target)))
@@ -452,6 +467,8 @@ class Battle:
         """행동을 고른다. 고를 수 없는 행동이면 False."""
         if not self.valid(f, kind, target, skill):
             return False
+        if kind == 'skill' and self.charge_start(f, skill):   # 조준 사격: 이번 턴은 모으고 다음 턴에 쏜다
+            kind = 'charge'
         self.plans[f] = self.action(f, kind, target, skill)
         if f in self.planned:   # 다시 골랐으면 맨 뒤로 (되돌리기 순서)
             self.planned.remove(f)
@@ -590,6 +607,8 @@ class Battle:
     def execute(self, a):
         """행동을 해낸다. 결과 {'kind', ...}."""
         f, kind, t = a['actor'], a['kind'], a['target']
+        if f.side == 'ally' and f.charging and not (kind == 'skill' and a['skill'] == f.charging):
+            f.charging = None   # 모아 둔 한 방 대신 다른 행동을 했다: 힘이 흩어진다
         if kind == 'move':
             old, f.slot = f.slot, t
             return {'kind': kind, 'from': old, 'to': t}
