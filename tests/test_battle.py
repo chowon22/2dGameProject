@@ -148,11 +148,25 @@ class BattleTest(unittest.TestCase):
 
     def test_melee_reaches_near_lanes(self):
         foes = [{'hp': 10, 'atk': 1}] * 3
-        for slot, lanes in ((0, {0, 1}), (1, {0, 1, 2}), (2, {1, 2}), (5, {1, 2})):
+        for slot, lanes in ((0, {0, 1}), (1, {0, 1, 2}), (2, {1, 2}), (5, set())):
             b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}], foes, ally_slots=[slot])
-            self.assertEqual({e.slot for e in b.targets(b.allies[0])}, lanes, slot)   # 가장자리면 2칸
+            self.assertEqual({e.slot for e in b.targets(b.allies[0])}, lanes, slot)   # 가장자리면 2칸, 뒷줄 근거리는 못 친다
         b = self.make([{'hp': 10, 'atk': 1, 'role': 'ranged'}], foes, ally_slots=[0])
         self.assertEqual(len(b.targets(b.allies[0])), 3)                               # 원거리는 다
+
+    def test_range_shortfall(self):
+        foes = [{'hp': 10, 'atk': 1}] * 2
+        b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}, {'hp': 10, 'atk': 1, 'role': 'ranged'}], foes,
+                      ally_slots=[3, 5], enemy_slots=[0, 3])
+        melee, archer = b.allies
+        front, back = b.enemies
+        self.assertEqual(b.shortfall(melee, front), 1)          # 뒷줄이라 사거리 -1
+        self.assertEqual(b.shortfall(melee, back), 2)
+        self.assertEqual(b.distance(archer, back), 1 + 1 + 1)   # 뒷줄 + 뒷줄 + 두 줄 옆
+        self.assertEqual(b.shortfall(archer, back), 0)          # 원거리는 다 닿는다
+        melee.slot = 0
+        self.assertEqual(b.shortfall(melee, front), 0)
+        self.assertEqual(b.shortfall(melee, back), 1)
 
     def test_plan_and_undo(self):
         b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}, {'hp': 10, 'atk': 1, 'role': 'tank'}],
@@ -287,17 +301,17 @@ class BattleTest(unittest.TestCase):
     def test_support_spends_ink(self):
         allies = [battle.Fighter('ally', 0, {'hp': 100, 'atk': 1, 'role': 'melee'}, {'ink': {'black': 100, 'red': 40}}),
                   battle.Fighter('ally', 1, {'hp': 40, 'atk': 1, 'buff': 10, 'role': 'support'}, {'ink': {'black': 50}})]
-        b = battle.Battle(allies, [battle.Fighter('enemy', 0, {'hp': 10, 'atk': 1})], random.Random(1), ink={'black': 30, 'red': 5})
+        b = battle.Battle(allies, [battle.Fighter('enemy', 0, {'hp': 10, 'atk': 1})], random.Random(1), ink={'black': 30, 'red': 4})
         melee, sup = b.allies
         melee.hp = 50
-        self.assertEqual(b.support_heal(sup, melee), 23)                # 3 + 버프 10 x 2
-        self.assertEqual(b.support_cost(sup, melee), {'black': 23, 'red': 10})   # 그린 잉크 x 채운 비율 23%
+        self.assertEqual(b.support_heal(sup, melee), 12)                # 2 + 버프 10 x 1
+        self.assertEqual(b.support_cost(sup, melee), {'black': 12, 'red': 5})   # 그린 잉크 x 채운 비율 12% (올림)
         self.assertFalse(b.plan(sup, 'support', melee))                # 빨강이 모자라 고를 수 없다
         b.ink['red'] = 20
         self.assertTrue(b.plan(sup, 'support', melee))
         healed, cost = b.support(sup, melee)
-        self.assertEqual((healed, melee.hp), (23, 73))
-        self.assertEqual(b.ink, {'black': 7, 'red': 10})                # 잉크를 썼다
+        self.assertEqual((healed, melee.hp), (12, 62))
+        self.assertEqual(b.ink, {'black': 18, 'red': 15})                # 잉크를 썼다
         melee.hp = melee.max_hp
         self.assertEqual(b.support_cost(sup, melee), {})                # 다친 데가 없으면 공짜 (힘만 보탠다)
         b.ink = {'black': 0, 'red': 0}

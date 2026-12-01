@@ -4,7 +4,7 @@
 - 왼쪽에 내 유닛(놓은 자리 그대로, 틀에 맞춰 숨쉬는 그림), 오른쪽에 그 스테이지 몬스터. 편마다 앞줄 3칸 + 뒷줄 3칸
 - 고르기: 고르는 아군(발밑이 노랗게 ▼)의 행동을 위쪽 행동 줄에서 고른다. 아군을 누르면 그 유닛을 고른다
   (순서 없이, 이미 고른 유닛도 다시 눌러 바꾼다). 안 누르면 아직 안 고른 첫 아군
-  · 이동 → 밝혀진 붙은 빈칸을 누른다 / 수비 → 바로 / 공격(평타) → 칠 적 (근거리는 가까운 앞줄만: 자기 줄과 옆 줄)
+  · 이동 → 밝혀진 붙은 빈칸을 누른다 / 수비 → 바로 / 공격(평타) → 칠 적 (근거리는 앞줄에서만, 적 앞줄 중 자기 줄과 옆 줄. 못 치면 '사거리 N 부족')
   · 스킬 → 스킬 이름 줄에서 고르기 → (적에게 쓰는 스킬이면) 칠 적. 자기에게 쓰는 스킬(도발)은 바로
   · 스킬 → 지원(서포터) → 도울 아군 / 넘기기. 행동 버튼 없이 적을 바로 눌러도 공격
   · 되돌리기: 앞 아군의 고르기를 다시. 오른쪽 클릭·Esc: 고르던 것 취소
@@ -472,9 +472,12 @@ def miss_reason(f, g, sk):
         return ''
     if g.locked:
         return '잠김'
-    if not battle_state.near(g) and battle_state.skill_reach(f, sk) != 'far':
-        return '원거리만'
-    return '사거리 밖'
+    return range_text(f, g, sk)
+
+
+def range_text(f, g, sk):
+    """사거리가 모자랄 때 글씨: '사거리 1 부족' (뒷줄이면 사거리 -1, 멀리 있는 부위·뒷줄 적은 거리 +)."""
+    return f'사거리 {battle_state.shortfall(f, g, sk)} 부족'
 
 
 def picked_part():
@@ -547,7 +550,7 @@ def click(mx, my):
             why = miss_reason(f, g, sk)
             popups.append([why, v['x'], v['y'] + 60, 1.4, SOFT])
         else:
-            popups.append(['사거리 밖', v['x'], v['y'] + 140, 1.2, SOFT])
+            popups.append([range_text(f, g, sk), v['x'], v['y'] + 140, 1.2, SOFT])
     elif g.side == f.side and f.role == 'support' and mode == 'support':
         if not commit(f, 'support', g) and not battle_state.afford(battle_state.support_cost(f, g)):
             popups.append(['잉크 부족', v['x'], v['y'] + 140, 1.2, SOFT])

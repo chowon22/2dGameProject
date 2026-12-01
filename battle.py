@@ -7,8 +7,9 @@
   다 고르면 적도 고른다 (plan_enemies)
   · 이동: 붙은 빈칸(앞뒤·위아래·대각선 한 칸)으로
   · 수비: 이번 턴 받는 피해 x DEFEND_MUL
-  · 공격: 평타로 적 하나. 근거리는 적 앞줄(0·1·2) 중 가까운 칸만 — 자기 줄과 바로 옆 줄 (가운데 줄이면 3칸,
-    가장자리 줄이면 2칸). 원거리는 모든 칸. 보스 앞줄 부위(팔·핵·탑 맨 아래)는 근거리면 어느 줄에서든
+  · 공격: 평타로 적 하나. 사거리(RANGE: 근거리 0, 원거리 3) 안의 적만. 거리(distance) = 내 줄(앞 0, 뒤 1)
+    + 상대 줄(앞 0, 뒤 1, 보스 부위는 그 부위 거리) + 옆으로 두 줄 떨어졌으면 1.
+    그래서 근거리는 앞줄에서만, 적 앞줄 중 자기 줄과 바로 옆 줄(보스는 거리 0 부위)을 친다. 뒷줄 근거리는 이동해야 친다
   · 스킬: 역할마다 가진 스킬(ROLE_SKILLS) 중 하나. 적에게 쓰는 스킬은 공격처럼 공격 단계에,
     자기에게 쓰는 스킬(self)은 대상 없이 수비 단계에 해낸다 — 탱커 도발: 이번 턴 적의 공격이 모두 탱커에게,
     도발한 탱커는 받는 피해 x TAUNT_GUARD
@@ -37,8 +38,9 @@
   에피 1~7 보스 스킬은 맞은 아군을 얼리거나(freeze: 확률), 독을 걸거나(poison: 턴 수), 느려지게(slow) 하기도 한다
 - 탑(stack): 부위가 아래(0)부터 쌓여 있다. 아래 칸이 쓰러지면 남은 칸들이 한 칸씩 내려앉아 아래 칸들의 자리를
   차지한다 (sunk)
-- 거리(dist): 부위마다 0, 1, 2… 근거리는 거리 0 인 부위만 (어느 줄에서든) 친다. 거리 0 부위가 다 없어지면
-  (잠긴 핵은 셈하지 않는다) 남은 부위가 한 칸씩 다가온다 (거리 -1). 원거리는 거리와 상관없이 다 닿는다.
+- 거리(dist): 부위마다 0, 1, 2… 근거리는 앞줄에서 거리 0 인 부위만 친다. 거리 0 부위가 다 없어지면
+  (잠긴 핵은 셈하지 않는다) 남은 부위가 한 칸씩 다가온다 (거리 -1). 원거리는 다 닿는다.
+  부위가 칠 때는 부위 자리와 상관없이 앞으로 뻗어 친다 (부위의 줄은 거리에 더하지 않는다)
   대장은 팔·핵 0, 날개 1 (팔을 다 부수면 날개가 다가온다). 탑은 아래 칸부터 0, 1, 2
 - 부위는 자리를 스스로 옮기지 않는다 (뒷줄 근거리 적이 앞으로 나오는 ADVANCE 를 하지 않는다)
 - 보스 패턴: 부위마다 pattern 의 스킬을 차례로 쓴다. charge 스킬은 한 턴 힘을 모으고(예고) 다음 턴에 쓴다.
@@ -65,10 +67,12 @@ import stats
 SLOTS = 6
 FRONT = (0, 1, 2)
 POWER_UP = 1.3        # 서포터가 힘을 보탠 공격 배율
+HEAL_BASE, HEAL_PER_BUFF = 2, 1.0   # 지원 치료량 = HEAL_BASE + 버프량 x HEAL_PER_BUFF (검정 100% 서포터 10)
 TAUNT = 0.6           # 닿는 탱커가 있으면 적이 탱커를 노릴 확률
 DEFEND_MUL = 0.5      # 수비하면 받는 피해 배율
 TAUNT_GUARD = 0.5     # 도발한 탱커가 받는 피해 배율
 ADVANCE = 0.5         # 뒷줄 근거리 적이 앞 칸이 비었을 때 앞으로 나올 확률
+RANGE = {'near': 0, 'far': 3}   # 사거리: 거리(distance)가 이만큼까지 닿는다
 STEP = {'move': 0, 'defend': 1, 'support': 1, 'charge': 1, 'attack': 2, 'skill': 2}   # 해내는 단계 (이동 → 수비·지원·자기 스킬·힘 모으기 → 공격·스킬)
 KINDS = ('move', 'defend', 'attack', 'skill', 'support', 'wait')
 WEAK_MUL = 0.7        # 약화: 주는 피해 배율
@@ -312,14 +316,23 @@ class Battle:
     def skill_reach(self, f, skill='basic'):
         return SKILLS[skill]['reach'] or f.reach
 
+    def distance(self, f, target):
+        """f 에서 target 까지 거리: 내 줄(앞 0, 뒤 1) + 상대 줄(앞 0, 뒤 1, 보스 부위는 그 거리) + 두 줄 옆이면 1.
+        보스 부위가 칠 때는 자기 줄을 더하지 않는다 (몸에서 앞으로 뻗어 친다)."""
+        mine = 0 if f.boss else int(f.slot not in FRONT)
+        if target.boss:
+            return mine + self.boss_dist(target)
+        side = max(0, abs(target.slot % 3 - f.slot % 3) - 1)
+        return mine + int(target.slot not in FRONT) + side
+
+    def shortfall(self, f, target, skill='basic'):
+        """사거리가 모자란 만큼 (닿으면 0)."""
+        return max(0, self.distance(f, target) - RANGE[self.skill_reach(f, skill)])
+
     def can_hit(self, f, target, skill='basic'):
         if not target or not target.alive or target.side == f.side or target.locked:
             return False
-        if self.skill_reach(f, skill) == 'far':
-            return True
-        if target.boss:   # 보스 부위: 거리 0 이면 근거리로 어느 줄에서든
-            return self.boss_dist(target) == 0
-        return target.slot in FRONT and abs(target.slot % 3 - f.slot % 3) <= 1   # 가까운 앞줄 (옆 줄까지)
+        return self.shortfall(f, target, skill) == 0
 
     def boss_dist(self, x):
         """부위 x 의 지금 거리: 처음 거리에서, 더 가까운 부위가 다 없어진 만큼 다가온다.
@@ -732,7 +745,7 @@ class Battle:
 
     def support_heal(self, supporter, ally):
         """지원으로 채울 체력 (최대 체력까지)."""
-        return max(0, min(ally.max_hp - ally.hp, round(3 + supporter.buff * 2)))
+        return max(0, min(ally.max_hp - ally.hp, round(HEAL_BASE + supporter.buff * HEAL_PER_BUFF)))
 
     def support_cost(self, supporter, ally):
         """지원 치료에 드는 잉크 {색: 양}: 색마다 그 아군을 그린 그 색 잉크 x 채운 체력 비율 (올림). 채울 게 있으면 적어도 검정 1."""
