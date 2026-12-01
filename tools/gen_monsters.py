@@ -351,6 +351,39 @@ def tube(color, seed):
     return sh.result(crop=True)
 
 
+# ================================================================ 7-7 그 남자
+def man_battle():
+    """7-7 잉크통 지킴이 뒤에 선 남자 (컷씬 man.png 를 왼쪽을 보게 뒤집고, 앞으로 뻗은 손에 검정 잉크 붓,
+    몸 쪽 손에 빼앗은 색이 묻은 팔레트). 전투에서 부위를 고쳐 그린다."""
+    from PIL import Image, ImageOps
+    src = ImageOps.mirror(Image.open(os.path.join(cut.ROOT, 'image', 'cutscene', 'man.png')).convert('RGBA'))
+    pad = 70
+    w, h = src.width + pad * 2, src.height + 30
+    sh = Sheet(w, h, seed=2501)
+    sh.line = (150, 132, 190)
+    base = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    base.alpha_composite(src, (pad, 30))
+    hx, hy = pad + 30, 30 + 200        # 앞으로 뻗은 손 (뒤집힌 그림에서 왼쪽)
+    # 붓: 손에서 앞 위로, 끝에 검정 잉크가 맺혀 똑똑
+    handle = [(hx + 10, hy + 14), (hx - 52, hy - 70)]
+    sh.stroke(handle, 9, (176, 128, 92), 255, amp=0.2)
+    sh.stroke(handle, 2.0, (150, 132, 190), 230, amp=0.2)
+    tip = bezier((hx - 48, hy - 66), (hx - 70, hy - 76), (hx - 80, hy - 100), (hx - 76, hy - 118), 12) +         bezier((hx - 76, hy - 118), (hx - 60, hy - 100), (hx - 46, hy - 90), (hx - 56, hy - 62), 12)[1:]
+    cut.filled(sh, tip, (44, 38, 56), 255, (90, 80, 110), 2502, width=2.4)
+    for i, (x, y, r) in enumerate(((hx - 84, hy - 96, 5), (hx - 88, hy - 76, 4), (hx - 86, hy - 56, 3))):
+        drop = [(x + math.sin(a) * r * min(1.0, (1 - math.cos(a)) * 0.9), y - math.cos(a) * r * 1.5)
+                for a in [2 * math.pi * k / 24 for k in range(24)]]
+        cut.filled(sh, drop, (44, 38, 56), 250, None, 2503 + i, width=1.6)
+    # 팔레트: 몸 쪽 손 (외투 앞)
+    px, py = pad + 150, 30 + 250
+    pal = roundish(px, py, 40, 26, 40, wob=0.06, k=3, phase=1.0)
+    cut.filled(sh, pal, (236, 210, 170), 250, None, 2510, width=2.6, solid=True)
+    for i, (dx, dy, c) in enumerate(((-18, -8, 'red'), (0, -12, 'yellow'), (18, -6, 'green'), (-8, 8, 'blue'), (14, 10, 'magenta'))):
+        sh.wash(px + dx, py + dy, 7, 5, COL[c], alpha=245, layers=2, blur=0.8)
+    base.alpha_composite(sh.result())
+    return base
+
+
 MOBS = {   # 이름 → (그리는 함수, 담은 색들)
     'ember': (ember, ('red', 'yellow')),
     'frog': (frog, ('green', 'magenta')),
@@ -366,6 +399,7 @@ def main():
     for i, (name, (fn, colors)) in enumerate(MOBS.items()):
         for j, c in enumerate(colors):
             save(fn(COL[c], 2001 + i * 40 + j * 7), f'{name}_{c}.png')
+    save(man_battle(), 'man.png')
 
 
 if __name__ == '__main__':

@@ -26,6 +26,7 @@
   이동으로 그 칸을 떠났으면 피하고(빗나감), 다른 유닛이 그 칸으로 들어왔으면 그 유닛이 맞는다.
   적도 아군이 고른 뒤 그때 아군이 서 있는 칸을 노리므로, 이동은 공격을 피하는 수가 된다 (도발은 예외: 탱커에게)
 - 적: 닿는 아군이 있으면 공격 (탱커가 있으면 탱커 쪽으로 더 자주), 없으면 수비.
+  적 서포터(role 'support', 7-7 남자)는 공격 대신 가장 다친 편을 고치고(잉크 없이) 힘을 보탠다 (mend_target)
   근거리 적이 뒷줄에 있고 바로 앞 칸이 비었으면 ADVANCE 확률로 앞으로 나온다 (뒷줄에 숨어 버티지 않게)
 - 적이 다 쓰러지면 승리, 아군이 다 쓰러지면 패배
 
@@ -477,6 +478,11 @@ class Battle:
         for e in self.alive('enemy'):
             if e.passive or e.locked or self.held(e):   # 감싸인 핵은 드러날 때까지 잠자코 있다 / 묶였다
                 continue
+            if e.role == 'support':   # 적 서포터(7-7 남자): 가장 다친 편을 고쳐 그리고 힘을 보탠다 (공격은 하지 않는다)
+                t = self.mend_target(e)
+                self.plans[e] = ({'actor': e, 'kind': 'support', 'target': t, 'skill': 'basic'} if t else
+                                 {'actor': e, 'kind': 'defend', 'target': None, 'skill': 'basic'})
+                continue
             front = e.slot - 3
             if (not e.boss and e.reach == 'near' and e.slot >= 3   # 부위는 자리를 스스로 옮기지 않는다
                     and self.at('enemy', front) is None and front not in reserved
@@ -500,6 +506,16 @@ class Battle:
                 e.pi += 1
             else:
                 self.plans[e] = {'actor': e, 'kind': 'defend', 'target': None, 'skill': 'basic'}
+
+    def mend_target(self, e):
+        """적 서포터가 고칠 편: 남은 체력 비율이 가장 낮은 다른 적 (다 멀쩡하면 핵, 없으면 아무나). 없으면 None."""
+        others = [x for x in self.alive(e.side) if x is not e]
+        if not others:
+            return None
+        hurt = [x for x in others if x.hp < x.max_hp]
+        if hurt:
+            return min(hurt, key=lambda x: (x.hp / x.max_hp, x.slot))
+        return next((x for x in others if x.core), None) or self.rng.choice(others)
 
     def next_skill(self, e):
         """패턴에서 이번에 쓸 스킬 (쓰면 plan_enemies 가 다음 차례로 넘긴다)."""
@@ -763,8 +779,12 @@ class Battle:
     def support(self, supporter, ally):
         """서포터: 아군 치료(잉크를 쓴다) + 이번 턴 공격 힘 보태기. (치료한 양, 쓴 잉크).
         고른 뒤 잉크가 모자라졌으면 치료 없이 힘만 보탠다."""
-        cost = self.support_cost(supporter, ally)
         ally.boost = True
+        if supporter.side == 'enemy':   # 적 서포터는 잉크 없이 고친다
+            before = ally.hp
+            ally.hp = min(ally.max_hp, ally.hp + self.support_heal(supporter, ally))
+            return ally.hp - before, {}
+        cost = self.support_cost(supporter, ally)
         if not self.afford(cost):
             return 0, None
         if self.ink is not None:

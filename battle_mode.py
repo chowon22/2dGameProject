@@ -156,10 +156,15 @@ def view_of(f):
     return next(v for v in views if v['f'] is f)
 
 
+def boss_scale(v):
+    """보스 크기 배율 (monsters.json part.scale, 실제 크기에 맞춘다). 도화지 아래 가운데(땅)를 기준으로 키운다."""
+    return v['part'].get('scale', 1.0)
+
+
 def part_xy(v, px, py):
-    """보스 도화지(PIL) 좌표 → 화면 좌표 (탑 칸은 내려앉은 만큼 아래로)."""
-    img = v['layer']
-    return BOSS_AT[0] - img.w / 2 + px, BOSS_AT[1] + img.h / 2 - py + v.get('drop', 0.0)
+    """보스 도화지(PIL) 좌표 → 화면 좌표 (보스 배율만큼, 탑 칸은 내려앉은 만큼 아래로)."""
+    img, k = v['layer'], boss_scale(v)
+    return BOSS_AT[0] + (px - img.w / 2) * k, BOSS_AT[1] - img.h / 2 + (img.h - py) * k + v.get('drop', 0.0)
 
 
 def update_tower(dt):
@@ -169,7 +174,7 @@ def update_tower(dt):
         f = v['f']
         if f.alive:
             below = pieces[battle_state.level(f)]['part']['center'][1]
-            v['fall_to'] = v['part']['center'][1] - below          # 화면에서 내려갈 거리 (음수)
+            v['fall_to'] = (v['part']['center'][1] - below) * boss_scale(v)   # 화면에서 내려갈 거리 (음수)
         goal = v.get('fall_to', 0.0)
         if v.get('drop', 0.0) > goal:                                # 떨어진다 (점점 빠르게)
             v['fall_v'] = v.get('fall_v', 0.0) + TOWER_FALL * dt
@@ -257,9 +262,9 @@ def make_views():
             v['x'], v['y'] = part_xy(v, *e['part']['point'])
             views.append(v)
             continue
-        x, y = spot('enemy', e['slot'])
+        x, y = e['at'] or spot('enemy', e['slot'])   # at: 칸 자리 대신 정한 화면 자리 (7-7 남자: 보스 뒤 오른쪽)
         views.append({'f': f, 'x': x, 'y': y, 'img': image(*e['image']), 'k': MONSTER_SCALE * e['scale'],
-                      'name': e['name'], 'dead_t': 0.0})
+                      'name': e['name'], 'dead_t': 0.0, 'behind': e['behind']})
     return allies, enemies
 
 
@@ -1278,7 +1283,8 @@ def part_scale(v):
 def part_frame(v):
     """부위 그림을 그릴 자리: (가운데 x, y, 각도, 크기). 그리기와 누르는 곳(part_under)이 같이 쓴다."""
     bob = 4 * math.sin(t * 1.6)
-    cx, cy = BOSS_AT[0], BOSS_AT[1] + bob + v.get('drop', 0.0)
+    cx, cy = part_xy(v, v['layer'].w / 2, v['layer'].h / 2)   # 도화지 가운데 (배율·내려앉음 포함)
+    cy += bob
     if v['f'].core and v.get('shake'):
         cx += math.sin(v['shake'] * 60) * 6
     a = part_angle(v)
@@ -1287,7 +1293,7 @@ def part_frame(v):
         py += bob
         dx, dy = cx - px, cy - py
         cx, cy = px + dx * math.cos(a) - dy * math.sin(a), py + dx * math.sin(a) + dy * math.cos(a)
-    return cx, cy, a, part_scale(v)
+    return cx, cy, a, part_scale(v) * boss_scale(v)
 
 
 def draw_part(v, alpha, img=None, tint=None):
@@ -1330,9 +1336,9 @@ def draw_boss():
         return
     tower = any(v['f'].stack is not None for v in parts)
     if tower:   # 탑: 밑동 아래 좁은 그림자
-        gx, gy, gw = BOSS_AT[0], BOSS_AT[1] - parts[0]['layer'].h / 2 + 18, 170
+        gx, gy, gw = BOSS_AT[0], BOSS_AT[1] - parts[0]['layer'].h / 2 + 18, 170 * boss_scale(parts[0])
     else:
-        gx, gy, gw = BOSS_AT[0] + 10, BOSS_GROUND, 260
+        gx, gy, gw = BOSS_AT[0] + 10, BOSS_GROUND, 260 * boss_scale(parts[0])
     bg['shadow'].draw(gx, gy, gw, gw * 0.13)
     picked = picked_part()
     actor = battle_state.planner() if planning() else None
@@ -1516,9 +1522,13 @@ def draw_scene():
     """전투 화면 (커서 빼고). 위에 설정 창이 떠도 뒤에 이대로 보인다."""
     draw_background()
     draw_move_spots()
+    for v in views:   # 보스 뒤에 서는 적 (7-7 남자)
+        if v.get('behind'):
+            draw_fighter(v)
     draw_boss()
     for v in sorted(views, key=lambda v: -v['y']):   # 먼 줄(위)부터
-        draw_fighter(v)
+        if not v.get('behind'):
+            draw_fighter(v)
     for v in views:
         draw_labels(v)
     draw_fx()

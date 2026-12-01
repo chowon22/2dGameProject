@@ -1295,6 +1295,11 @@ def inkbottle():
     part('ink_brush', z=2, pivot=[cx - 96, cy - 50], point=[hx - 30, hy - 112], hit=[hx - 100, hy - 100, hx + 30, hy + 30])
 
 
+# 보스 크기 배율 (실제 크기 기반: 유닛 하나를 1m 쯤으로 보고 크기를 눌러 맞춘다. 전투 화면은 도화지 아래 가운데를 땅에 두고 키운다).
+# 에피 7 작업실은 종이 그림인 유닛보다 문구가 큰 세상이라 연필·잉크통이 크다
+BOSS_SCALE = {'turtle': 1.0, 'bird': 0.9, 'snake': 1.0, 'flower': 1.0, 'crab': 0.85, 'jelly': 0.95, 'kite': 0.85,
+              'windmill': 1.3, 'scorpion': 0.85, 'hourglass': 1.05, 'drum': 1.1, 'whale': 1.25, 'desk': 1.0, 'ink': 1.0}
+
 BOSSES = {'turtle': turtle, 'bird': bird, 'snake': snake, 'flower': flower, 'crab': crab, 'jelly': jelly,
           'kite': kites, 'windmill': windmill, 'scorpion': scorpion, 'hourglass': hourglass,
           'drum': drumcloud, 'whale': whale, 'desk': stationery, 'ink': inkbottle}
@@ -1305,10 +1310,10 @@ BOSSES = {'turtle': turtle, 'bird': bird, 'snake': snake, 'flower': flower, 'cra
 BAR_DY = 18
 BAR_LEFT, BAR_RIGHT, BAR_UP, BAR_DOWN = 46, 96, 34, 10   # 체력바 가운데 기준 글씨까지 차지하는 칸
 BAR_GAP = 10                                               # 부위 그림 위 끝과 체력바 사이
-BAR_TOP = -110                                             # 도화지 위로 이만큼까지 (화면 위쪽 버튼 줄 아래)
+SCREEN_ROOM = 520                                          # 땅(도화지 아래)에서 화면 위 버튼 줄 아래까지 높이
 
 
-def place_bars(names):
+def place_bars(names, scale=1.0):
     """부위마다 체력바 자리(point)를 그림에서 정한다: 부위 그림 가운데 위로, 다른 부위 체력바와 겹치면 더 위로,
     위에 자리가 없으면 부위 아래로. 탑 칸(center)은 손으로 정한 옆자리 그대로."""
     from PIL import Image, ImageChops
@@ -1317,6 +1322,8 @@ def place_bars(names):
         cores = {k: m.get('core', False) for k, m in json.load(f).items()}
     boxes = []
     todo = []
+    # 체력바·글씨 크기는 화면에서 그대로라 도화지 좌표로는 배율만큼 나눈다
+    left, right, up, down, gap, dy = (c / scale for c in (BAR_LEFT, BAR_RIGHT, BAR_UP, BAR_DOWN, BAR_GAP, BAR_DY))
     masks = {n: Image.open(os.path.join(cut.ROOT, 'image', 'boss', n + '.png')).getchannel('A').point(lambda a: 255 if a > 60 else 0)
              for n in names}
     for n in names:
@@ -1333,29 +1340,28 @@ def place_bars(names):
         hx0, _, hx1, _ = seen.crop(half).getbbox() or box   # 위 절반(핵은 아래 절반)의 가운데: 줄·꼬리에 끌려가지 않게
         todo.append((y0, n, (hx0, y0, hx1, y1), seen.size, core))
     for _, n, (x0, y0, x1, y1), (w, h), core in sorted(todo, key=lambda t: (t[4], t[0])):
-        cx = min(max((x0 + x1) / 2, BAR_LEFT + 4), w - BAR_RIGHT - 4)
+        cx = min(max((x0 + x1) / 2, left + 4), w - right - 4)
         if core:   # 몸통(핵)은 몸 바로 아래 (에피 0 대장처럼): 뒤 부위 위에 얹히지 않게
-            by = y1 + BAR_GAP + BAR_UP
-            while any(overlap(cx, by, b) for b in boxes):
-                by += BAR_UP + BAR_DOWN + 4
+            by = y1 + gap + up
+            while any(overlap(cx, by, b, left, right, up, down) for b in boxes):
+                by += up + down + 4
             boxes.append((cx, by))
-            META[n]['point'] = [round(cx), round(by - BAR_DY)]
+            META[n]['point'] = [round(cx), round(by - dy)]
             continue
-        by = y0 - BAR_GAP - BAR_DOWN
-        while any(overlap(cx, by, b) for b in boxes):
-            by -= BAR_UP + BAR_DOWN + 4
-        if by - BAR_UP < BAR_TOP:   # 위에 자리가 없다: 부위 아래로
-            by = y1 + BAR_GAP + BAR_UP
-            while any(overlap(cx, by, b) for b in boxes):
-                by += BAR_UP + BAR_DOWN + 4
+        by = y0 - gap - down
+        while any(overlap(cx, by, b, left, right, up, down) for b in boxes):
+            by -= up + down + 4
+        if by - up < h - SCREEN_ROOM / scale:   # 위에 자리가 없다 (화면 위 버튼 줄까지): 부위 아래로
+            by = y1 + gap + up
+            while any(overlap(cx, by, b, left, right, up, down) for b in boxes):
+                by += up + down + 4
         boxes.append((cx, by))
-        META[n]['point'] = [round(cx), round(by - BAR_DY)]
+        META[n]['point'] = [round(cx), round(by - dy)]
 
 
-def overlap(cx, by, other):
+def overlap(cx, by, other, left, right, up, down):
     ox, oy = other
-    return (cx - BAR_LEFT < ox + BAR_RIGHT and ox - BAR_LEFT < cx + BAR_RIGHT and
-            by - BAR_UP < oy + BAR_DOWN and oy - BAR_UP < by + BAR_DOWN)
+    return cx - left < ox + right and ox - left < cx + right and by - up < oy + down and oy - up < by + down
 
 
 def sync_points():
@@ -1366,7 +1372,7 @@ def sync_points():
     text = open(path, encoding='utf-8').read()
     for n, m in META.items():
         part_ = {k: ([round(v) for v in m[k]] if isinstance(m[k], list) else m[k])
-                 for k in ('z', 'center', 'pivot', 'point', 'hit') if k in m}
+                 for k in ('z', 'center', 'pivot', 'point', 'hit', 'scale') if k in m}
         pat = re.compile(r'("%s": \{.*?"part": )\{[^}]*\}' % re.escape(n), re.S)
         text, k = pat.subn(lambda mo: mo.group(1) + json.dumps(part_, separators=(', ', ': ')), text, count=1)
         if not k:
@@ -1380,7 +1386,10 @@ def main():
         if not want or any(name.startswith(w) for w in want):
             before = set(META)
             fn()
-            place_bars([n for n in META if n not in before])
+            mine = [n for n in META if n not in before]
+            for n in mine:
+                META[n]['scale'] = BOSS_SCALE[name]
+            place_bars(mine, BOSS_SCALE[name])
     sync_points()
 
 

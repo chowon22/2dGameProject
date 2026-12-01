@@ -510,7 +510,8 @@ def draw_enemies():
     bob = 2 * math.sin(t * 1.6)
     for e in sorted((e for e in es if e['part']), key=lambda e: e['part']['z']):   # 부위 보스: 뒤 부위부터 한 몸으로
         img = image(*e['image'])
-        img.draw(BOSS_PREVIEW[0], BOSS_PREVIEW[1] + bob, img.w * BOSS_PREVIEW_SCALE, img.h * BOSS_PREVIEW_SCALE)
+        k = BOSS_PREVIEW_SCALE * e['part'].get('scale', 1.0)   # 보스 크기 배율: 도화지 아래(땅) 기준
+        img.draw(BOSS_PREVIEW[0], BOSS_PREVIEW[1] - img.h * BOSS_PREVIEW_SCALE / 2 + img.h * k / 2 + bob, img.w * k, img.h * k)
     for e in sorted((e for e in es if not e['part']), key=lambda e: e['slot'] % 3):   # 먼 줄부터
         x, y = enemy_pos(e['slot'])
         img = image(*e['image'])

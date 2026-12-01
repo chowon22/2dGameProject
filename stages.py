@@ -48,6 +48,7 @@ def monster(mid):
 def enemies(sid):
     """[{'mid', 'name', 'image', 'scale', 'slot', 'hp', 'atk', 'speed', 'reach', 'element', 'strength', 'drop', 'power',
     'attack', 'pattern', 'passive', 'boss', 'boss_name', 'core', 'guard', 'part', 'stack', 'dist'}].
+    at: 칸 자리 대신 정한 화면 자리, behind: 보스 뒤에 그린다 (7-7 남자).
     부위 보스의 부위는 boss(보스 이름)·core(핵)·guard(핵을 감싼 팔)·stack(탑 칸, 아래부터)·dist(거리, 0 이면 근거리로 닿는다)·part(그림 겹치기: pivot·point·hit·z·center, PIL 좌표)가 있다."""
     st = stage(sid)
     if not st:
@@ -58,12 +59,13 @@ def enemies(sid):
         m = monster(mid)
         hp, atk = round(m['hp'] * level), round(m['atk'] * level, 1)
         out.append({'mid': mid, 'name': m['name'], 'image': tuple(m['image']), 'scale': m.get('scale', 1.0),
-                    'slot': slot, 'hp': hp, 'atk': atk, 'buff': 0, 'speed': m.get('speed', 5),
+                    'slot': slot, 'hp': hp, 'atk': atk, 'buff': round(m.get('buff', 0) * level, 1), 'speed': m.get('speed', 5),
                     'reach': m.get('reach', 'near'), 'element': m.get('element'), 'strength': 0.5,
-                    'drop': dict(m.get('drop', {})), 'power': stats.power(hp, atk), 'role': 'monster',
+                    'drop': dict(m.get('drop', {})), 'power': stats.power(hp, atk), 'role': m.get('role', 'monster'),
                     'attack': m.get('attack', 'basic'), 'pattern': m.get('pattern'), 'passive': m.get('passive', False),
                     'boss': m.get('boss'), 'core': m.get('core', False), 'guard': m.get('guard', False),
-                    'part': m.get('part'), 'stack': m.get('stack'), 'dist': m.get('dist'), 'boss_name': m.get('boss_name')})
+                    'part': m.get('part'), 'stack': m.get('stack'), 'dist': m.get('dist'), 'boss_name': m.get('boss_name'),
+                    'at': tuple(m['at']) if m.get('at') else None, 'behind': m.get('behind', False)})
     return out
 
 

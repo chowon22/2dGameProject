@@ -65,6 +65,6 @@
     "7-4": {"name": "책상 위", "level": 1.0, "boss": true, "enemies": [["desk_pencil", 0], ["desk_eraser", 2], ["desk_ruler", 4]]},
     "7-5": {"name": "팔레트 언덕", "level": 1.4, "enemies": [["tube_red", 0], ["tube_blue", 2], ["tube_green", 4]]},
     "7-6": {"name": "잉크 자국 길", "level": 1.55, "enemies": [["tube_green", 0], ["tube_magenta", 1], ["tube_red", 2], ["tube_yellow", 4], ["tube_cyan", 3]]},
-    "7-7": {"name": "잉크통 앞", "level": 1.0, "boss": true, "final": true, "enemies": [["ink_brush", 0], ["ink_pen", 2], ["ink_palette", 3], ["ink_tube", 5], ["ink_core", 1]]}
+    "7-7": {"name": "잉크통 앞", "level": 1.0, "boss": true, "final": true, "enemies": [["ink_brush", 0], ["ink_pen", 2], ["ink_palette", 3], ["ink_tube", 5], ["ink_core", 1], ["ink_man", 4]]}
   }
 }

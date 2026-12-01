@@ -870,6 +870,9 @@ class EpisodeDataTest(unittest.TestCase):
                 self.assertEqual(bool(st.get('boss')), n in (4, 7), sid)
                 self.assertEqual(bool(st.get('final')), n == 7, sid)
                 if n in (4, 7):
+                    helpers = [e for e in es if e['role'] == 'support']           # 7-7 남자 (보스를 고치는 적 서포터)
+                    es = [e for e in es if e['role'] != 'support']
+                    self.assertEqual(len(helpers), 1 if sid == '7-7' else 0, sid)
                     names = {e['boss'] for e in es}
                     self.assertEqual(len(names), 1, sid)
                     self.assertTrue(all(e['part'] for e in es), sid)
@@ -888,7 +891,8 @@ class EpisodeDataTest(unittest.TestCase):
     def test_episode_mobs_differ(self):
         forms = set()
         for w in range(1, 8):
-            mobs = {e['mid'].split('_')[0] for sid in stages.stage_ids(w) for e in stages.enemies(sid) if not e['part']}
+            mobs = {e['mid'].split('_')[0] for sid in stages.stage_ids(w) for e in stages.enemies(sid)
+                    if not e['part'] and e['role'] != 'support'}
             self.assertEqual(len(mobs), 1, w)                                # 에피 안에서는 한 생김새
             forms |= mobs
         self.assertEqual(len(forms), 7)                                      # 에피마다 다른 잡몹
@@ -901,7 +905,7 @@ class EpisodeDataTest(unittest.TestCase):
                           for s, r in ((0, 'tank'), (1, 'melee'), (3, 'ranged'), (4, 'support'))]
                 enemies = [battle.Fighter('enemy', e['slot'], e, e) for e in stages.enemies(sid)]
                 b = battle.Battle(allies, enemies, random.Random(w))
-                for _ in range(40):
+                for _ in range(120):
                     if b.result():
                         break
                     for f in b.alive('ally'):
@@ -937,6 +941,51 @@ class DifficultyUnlockTest(unittest.TestCase):
         data['unlock_all'] = True
         self.assertTrue(all(stages.unlocked(data, sid) for w in range(8) for sid in stages.stage_ids(w)))
         self.assertFalse(stages.is_cleared(data, '5-3'))                     # 깬 것으로 치지는 않는다 (첫 클리어 보너스 그대로)
+
+
+class EnemySupportTest(unittest.TestCase):
+    """7-7 남자: 적 서포터. 공격하지 않고 가장 다친 편을 잉크 없이 고치고 힘을 보탠다. 쓰러뜨릴 수 있다."""
+
+    def make(self):
+        allies = [battle.Fighter('ally', 3, {'hp': 500, 'atk': 30, 'role': 'ranged'}),
+                  battle.Fighter('ally', 0, {'hp': 500, 'atk': 30, 'role': 'melee'})]
+        enemies = [battle.Fighter('enemy', e['slot'], e, e) for e in stages.enemies('7-7')]
+        b = battle.Battle(allies, enemies, random.Random(2), ink={})
+        return b, {e.ref['mid']: e for e in b.enemies}
+
+    def test_man_in_final(self):
+        es = {e['mid']: e for e in stages.enemies('7-7')}
+        man = es['ink_man']
+        self.assertEqual(man['role'], 'support')
+        self.assertGreater(man['buff'], 0)
+        self.assertTrue(man['behind'])
+
+    def test_man_mends_most_hurt(self):
+        b, p = self.make()
+        man, pen = p['ink_man'], p['ink_pen']
+        pen.hp = pen.max_hp // 3
+        p['ink_brush'].hp = p['ink_brush'].max_hp - 1
+        self.assertIs(b.mend_target(man), pen)
+        b.plan_enemies()
+        a = b.plans[man]
+        self.assertEqual((a['kind'], a['target']), ('support', pen))
+        before = pen.hp
+        r = b.execute(a)
+        self.assertEqual(r['healed'], pen.hp - before)
+        self.assertGreater(r['healed'], 0)
+        self.assertEqual(r['cost'], {})                                 # 잉크를 쓰지 않는다
+        self.assertTrue(pen.boost)                                      # 힘도 보탠다
+
+    def test_man_can_be_defeated(self):
+        b, p = self.make()
+        melee, archer = b.allies                                       # 칸 순서 (0 근딜, 3 원딜)
+        man = p['ink_man']
+        self.assertIn(man, b.targets(archer))                          # 원거리로 친다
+        self.assertNotIn(man, b.targets(melee))                        # 뒷줄이라 근거리는 못 친다
+        man.hp = 1
+        b.hit(archer, man, 'basic')
+        self.assertFalse(man.alive)
+        self.assertNotIn(man, [x for x in b.alive('enemy')])
 
 
 if __name__ == '__main__':
