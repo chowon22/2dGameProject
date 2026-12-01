@@ -1109,7 +1109,7 @@ def draw_fighter(v):
         if tint:
             SDL_SetTextureColorMod(img.texture, *tint)
         img.opacify(a)
-        img.composite_draw(0.04 * math.sin(t * 2 + f.slot), 'h', x, y + img.h * k / 2 + 3 * math.sin(t * 2.4 + f.slot),
+        img.composite_draw(0.04 * math.sin(t * 2 + f.slot), '', x, y + img.h * k / 2 + 3 * math.sin(t * 2.4 + f.slot),
                            img.w * k, img.h * k)
         img.opacify(1)
         if tint:

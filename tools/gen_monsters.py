@@ -106,7 +106,7 @@ def ember(color, seed):
         bezier((tx, ty - 36), (tx + 6, ty - 22), (tx + 16, ty - 16), (tx + 12, ty), 14)[1:]
     cut.filled(sh, fl, color, 240, light(color, 0.6), seed + 7, width=2.6)
     sh.wash(tx, ty - 8, 4, 6, (255, 246, 220), alpha=220, layers=1, blur=1.5)
-    eyes(sh, (cx - 30, cy - 10), cy - 12, 5, white_ring=True)
+    eyes(sh, (cx - 36, cx - 12), cy - 12, 5, white_ring=True)
     sh.stroke(bezier((cx - 26, cy + 8), (cx - 22, cy + 3), (cx - 16, cy + 3), (cx - 12, cy + 8), 8), 2.4, (240, 230, 240))
     for x, y in ((cx - 62, cy - 30), (cx + 54, cy - 44)):
         bg.sparkle_stroke(sh, x, y, 5, light(color, 0.3), 220, 1.8)
