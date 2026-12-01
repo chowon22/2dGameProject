@@ -495,14 +495,24 @@ def w6():
     gr.fill_poly([(0, TOP), (W, TOP), (W, GH), (0, GH)], (244, 244, 252), 255)
     for x in range(0, W + 160, 130):   # 구름 바닥
         gr.wash(x, TOP + 90, 90, 50, (220, 226, 246), alpha=160, layers=2, blur=6)
-    for x in range(0, W, 46):   # 나무 널판 다리
-        plank = [(x + 2, TOP + 2), (x + 42, TOP + 2), (x + 40, TOP + 58), (x + 4, TOP + 58)]
-        gr.fill_poly(plank, (214, 176, 134), 255)
-        gr.stroke(plank + [plank[0]], 2.2, PLUM, 220, amp=0.3)
-        gr.stroke([(x + 10, TOP + 20), (x + 30, TOP + 22)], 1.4, (170, 130, 100), 200, amp=0.2)
-    gr.stroke([(0, TOP + 2), (W, TOP + 2)], 3.6, amp=1.0, taper=False)
+    # 나무 널판 다리: 위에서 비스듬히 내려다본 바닥. 널판은 먼 쪽(위)으로 갈수록 좁아져 화면 가운데 소실점으로 모인다
+    far_y, near_y, vx, squeeze = TOP + 2, TOP + 112, W / 2, 0.8   # 유닛이 서는 줄(먼 줄 ~ 가까운 줄)을 다 덮는다
+    step = 58
+    for i, x in enumerate(range(-step * 2, W + step * 2, step)):
+        x0, x1 = x + 3, x + step - 3
+        quad = [(vx + (x0 - vx) * squeeze, far_y), (vx + (x1 - vx) * squeeze, far_y), (x1, near_y), (x0, near_y)]
+        f = Sheet(W, GH, seed=5610 + i)
+        f.fill_poly(quad, (214, 176, 134) if i % 3 else (206, 166, 124), 255)
+        f.wash((x0 + x1) / 2 * 0.9 + vx * 0.1, far_y + 14, step * 0.6, 14, (170, 130, 100), alpha=150, layers=2, blur=3)  # 먼 쪽 그늘
+        gr.img.alpha_composite(f.img)
+        gr.stroke(quad + [quad[0]], 2.0, PLUM, 210, amp=0.3)
+        mx = (x0 + x1) / 2
+        gr.stroke([(vx + (mx - 8 - vx) * 0.86, far_y + 40), (mx - 8 + (mx - vx) * 0.02, far_y + 70)], 1.4, (170, 130, 100), 190, amp=0.2)
+    gr.stroke([(0, far_y), (W, far_y)], 3.6, amp=1.0, taper=False)                  # 먼 쪽 가장자리
+    gr.stroke([(0, near_y + 2), (W, near_y + 2)], 6, (160, 120, 90), 255, amp=0.6, taper=False)   # 가까운 쪽 들보
+    gr.stroke([(0, near_y + 6), (W, near_y + 6)], 2.6, amp=0.8, taper=False)
     for x in range(40, W, 200):
-        gr.wash(x, TOP + 110, 60, 24, WHITE, alpha=230, layers=2, blur=4)
+        gr.wash(x, TOP + 140, 60, 16, WHITE, alpha=230, layers=2, blur=4)
     return sky, far, mid, gr
 
 
