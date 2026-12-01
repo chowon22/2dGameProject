@@ -79,7 +79,7 @@ class StagesTest(unittest.TestCase):
             self.assertTrue(es, sid)
             self.assertTrue(all(0 <= e['slot'] < save_data.PARTY_MAX for e in es), sid)
             self.assertEqual(len({e['slot'] for e in es}), len(es), sid)   # 한 자리에 하나
-        self.assertIsNone(stages.stage('1-1'))                             # 아직 준비 중
+        self.assertIsNone(stages.stage('8-1'))                             # 없는 스테이지
 
     def test_unlock_and_clear(self):
         data = save_data.blank(1, now=0)
@@ -99,7 +99,8 @@ class StagesTest(unittest.TestCase):
         for sid in stages.stage_ids(0):
             stages.clear(data, sid)
         self.assertTrue(stages.world_unlocked(data, 1))
-        self.assertFalse(stages.unlocked(data, '1-1'))                # 데이터가 없으면 열리지 않음
+        self.assertTrue(stages.unlocked(data, '1-1'))                 # 에피 1 첫 스테이지가 열린다
+        self.assertFalse(stages.unlocked(data, '1-2'))
 
 
     def test_add_ink_on_kill(self):
@@ -837,6 +838,72 @@ class BossSkillEffectTest(unittest.TestCase):
         r = b.hit(boss, hero, 'devour')
         self.assertEqual(r['drained'], round(r['dmg'] * 0.5))
         self.assertEqual(boss.hp, 50 + r['drained'])
+
+
+class EpisodeDataTest(unittest.TestCase):
+    """에피 1~7: 스테이지 7개, N-4 중간보스·N-7 최종보스, 보스마다 생김새(boss)가 다르다, 그림·스킬이 있다."""
+
+    def test_every_episode(self):
+        bosses = []
+        for w in range(1, 8):
+            for sid in stages.stage_ids(w):
+                st = stages.stage(sid)
+                self.assertIsNotNone(st, sid)
+                es = stages.enemies(sid)
+                self.assertTrue(es, sid)
+                self.assertEqual(len({e['slot'] for e in es}), len(es), sid)
+                n = int(sid.split('-')[1])
+                self.assertEqual(bool(st.get('boss')), n in (4, 7), sid)
+                self.assertEqual(bool(st.get('final')), n == 7, sid)
+                if n in (4, 7):
+                    names = {e['boss'] for e in es}
+                    self.assertEqual(len(names), 1, sid)
+                    self.assertTrue(all(e['part'] for e in es), sid)
+                    self.assertLessEqual(sum(e['core'] for e in es), 1, sid)
+                    if any(e['core'] for e in es):
+                        self.assertTrue(any(e['guard'] for e in es), sid)   # 핵을 감싼 부위가 있다
+                    self.assertTrue(any(e['dist'] == 0 for e in es), sid)   # 근거리로 칠 부위가 있다
+                    bosses += list(names)
+                for e in es:
+                    self.assertTrue(os.path.exists(os.path.join(os.path.dirname(stages.DIR), 'image', *e['image'])), e['mid'])
+                    for sk in e['pattern'] or [e['attack']]:
+                        self.assertIn(sk, battle.SKILLS, e['mid'])
+        self.assertEqual(len(bosses), 14)
+        self.assertEqual(len(set(bosses + ['tower', 'chief'])), 16)          # 모두 다른 보스
+
+    def test_episode_mobs_differ(self):
+        forms = set()
+        for w in range(1, 8):
+            mobs = {e['mid'].split('_')[0] for sid in stages.stage_ids(w) for e in stages.enemies(sid) if not e['part']}
+            self.assertEqual(len(mobs), 1, w)                                # 에피 안에서는 한 생김새
+            forms |= mobs
+        self.assertEqual(len(forms), 7)                                      # 에피마다 다른 잡몹
+
+    def test_boss_battles_run(self):
+        """에피 1~7 보스와 몇 턴 싸워도 규칙이 깨지지 않는다."""
+        for w in range(1, 8):
+            for sid in (f'{w}-4', f'{w}-7'):
+                allies = [battle.Fighter('ally', s, {'hp': 2000, 'atk': 40, 'role': r})
+                          for s, r in ((0, 'tank'), (1, 'melee'), (3, 'ranged'), (4, 'support'))]
+                enemies = [battle.Fighter('enemy', e['slot'], e, e) for e in stages.enemies(sid)]
+                b = battle.Battle(allies, enemies, random.Random(w))
+                for _ in range(40):
+                    if b.result():
+                        break
+                    for f in b.alive('ally'):
+                        if f in b.plans:
+                            continue
+                        tg = b.targets(f)
+                        if tg:
+                            b.plan(f, 'attack', tg[0])
+                        else:
+                            b.plan(f, 'defend')
+                    for a in b.queue():
+                        a, _ = b.prepare(a)
+                        if a:
+                            b.execute(a)
+                    b.end_round()
+                self.assertEqual(b.result(), 'win', sid)
 
 
 if __name__ == '__main__':
