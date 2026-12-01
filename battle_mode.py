@@ -2,6 +2,7 @@
 규칙은 battle.py (한 턴 = 고르기 → 해내기).
 
 - 왼쪽에 내 유닛(놓은 자리 그대로, 틀에 맞춰 숨쉬는 그림), 오른쪽에 그 스테이지 몬스터. 편마다 앞줄 3칸 + 뒷줄 3칸
+- 배경은 에피마다 (image/battle/w<에피>_*.png: 흑백 숲, 불타던 언덕, 덩굴 늪, 얼어붙은 호수, 바람 골짜기, 모래 들판, 구름 다리, 작업실)
 - 고르기: 고르는 아군(발밑이 노랗게 ▼)의 행동을 위쪽 행동 줄에서 고른다. 아군을 누르면 그 유닛을 고른다
   (순서 없이, 이미 고른 유닛도 다시 눌러 바꾼다). 안 누르면 아직 안 고른 첫 아군
   · 이동 → 밝혀진 붙은 빈칸을 누른다 / 수비 → 바로 / 공격(평타) → 칠 적 (근거리는 앞줄에서만, 적 앞줄 중 자기 줄과 옆 줄. 못 치면 '사거리 N 부족')
@@ -288,10 +289,21 @@ AREA_SOUND = {'splash': 'splash', 'flame_wave': 'burn', 'stomp': 'sink', 'burst'
               'scribble': 'hit', 'ruler': 'swing', 'paint_sweep': 'burn', 'paint_rain': 'splash', 'ink_flood': 'blast'}
 
 
+def backgrounds(sid):
+    """그 스테이지 에피에 맞는 배경 층 (image/battle/w<에피>_*.png, tools/gen_battle_bg.py). 없으면 준비 화면 배경."""
+    w = sid.split('-')[0] if sid else '0'
+    out = {}
+    for name in ('sky', 'far', 'mid', 'ground'):
+        mine = f'w{w}_{name}.png'
+        out[name] = image('battle', mine) if exists('battle', mine) else image('prepare', name + '.png')
+    out['shadow'] = image('prepare', 'shadow.png')
+    return out
+
+
 def init():
     global battle_state, anim, queue, mode, skill, popups, end_button, result, reward, gained, hover, hover_slot, hover_boss, t, bg
     global action_buttons, skill_buttons, bottom_buttons, gap
-    bg = {name: image('prepare', name + '.png') for name in ('sky', 'far', 'mid', 'ground', 'shadow')}
+    bg = backgrounds(stage_id)
     allies, enemies = make_views()
     battle_state = battle.Battle(allies, enemies, ink=save_data.ink_left(save_data.current))   # 지원 치료에 쓸 잉크
     battle_state.defer_scorch = True           # 불 원소 화상 피해는 잠깐 뒤에 (do_scorch)
