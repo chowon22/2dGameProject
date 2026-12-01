@@ -897,7 +897,7 @@ class EpisodeDataTest(unittest.TestCase):
         """에피 1~7 보스와 몇 턴 싸워도 규칙이 깨지지 않는다."""
         for w in range(1, 8):
             for sid in (f'{w}-4', f'{w}-7'):
-                allies = [battle.Fighter('ally', s, {'hp': 2000, 'atk': 40, 'role': r})
+                allies = [battle.Fighter('ally', s, {'hp': 4000, 'atk': 80, 'role': r})
                           for s, r in ((0, 'tank'), (1, 'melee'), (3, 'ranged'), (4, 'support'))]
                 enemies = [battle.Fighter('enemy', e['slot'], e, e) for e in stages.enemies(sid)]
                 b = battle.Battle(allies, enemies, random.Random(w))
@@ -918,6 +918,25 @@ class EpisodeDataTest(unittest.TestCase):
                             b.execute(a)
                     b.end_round()
                 self.assertEqual(b.result(), 'win', sid)
+
+
+class DifficultyUnlockTest(unittest.TestCase):
+    def test_harder_from_episode_two(self):
+        self.assertEqual(stages.hard(0), 1.0)
+        self.assertEqual(stages.hard(1), 1.0)
+        self.assertAlmostEqual(stages.hard(2), 1 + stages.HARD_STEP)
+        self.assertGreater(stages.hard(7), stages.hard(6))
+        m = stages.monster('frog_green')
+        e = stages.enemies('2-1')[0]
+        self.assertEqual(e['hp'], round(m['hp'] * stages.hard(2)))
+        self.assertEqual(stages.enemies('1-1')[0]['hp'], stages.monster('ember_red')['hp'])   # 에피 1 은 그대로
+
+    def test_unlock_all(self):
+        data = save_data.blank(1, now=0)
+        self.assertFalse(stages.unlocked(data, '5-3'))
+        data['unlock_all'] = True
+        self.assertTrue(all(stages.unlocked(data, sid) for w in range(8) for sid in stages.stage_ids(w)))
+        self.assertFalse(stages.is_cleared(data, '5-3'))                     # 깬 것으로 치지는 않는다 (첫 클리어 보너스 그대로)
 
 
 if __name__ == '__main__':

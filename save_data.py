@@ -51,6 +51,7 @@ def blank(slot, now=None):
         'play_time': 0.0,     # 초
         'stage': 0,           # 여정 진행 (0 = 아직 첫 필드 전)
         'intro_seen': False,  # 도입 이야기(컷씬)를 봤는가 — 보기 전이면 준비 화면 전에 보여 준다
+        'unlock_all': False,  # 에피·스테이지를 모두 연다 (시험용 세이브)
         'ink': {c: START_INK if c == 'black' else 0 for c in painter.COLORS},
         'units': [],          # 그린 유닛 (프리셋): {'id', 'frame', 'body', 'counts', 'ink', ('name')} — 그림은 unit_path·gear_path
         'party': [None] * PARTY_MAX,  # 내 유닛: 필드 자리마다 놓은 프리셋 id (빈 자리 None, 같은 id 여러 번 가능)
