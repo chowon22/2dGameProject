@@ -1,9 +1,8 @@
 """원소 안내 화면. 준비 화면의 '원소' 를 누르면 그 위에 뜬다 (push_mode).
 
-칸 셋 (위 오른쪽 칸 버튼):
+칸 둘 (위 오른쪽 칸 버튼):
 - 원소: 원소마다 마크, 재료(잉크병), 강한 원소, 약한 원소, 원소 효과. 아래에 원소·세기 규칙
 - 상성표: 치는 원소(줄) x 맞는 원소(칸) 배율표 (세기 100% 기준). 아래에 배율 식
-- 상태 이상: 이름, 효과, 거는 쪽
 숫자는 모두 stats·battle 상수에서 가져와 규칙을 고치면 안내도 따라 바뀐다.
 - 닫기, ESC 닫기
 """
@@ -29,8 +28,8 @@ INK = prepare_mode.INK
 SOFT = (150, 128, 170)
 WIN, LOSE = (70, 150, 100), (200, 80, 90)
 FADE_IN = 0.18
-TABS = ('elements', 'chart', 'status')
-TAB_X0, TAB_GAP, TAB_Y = 700, 190, 652
+TABS = ('elements', 'chart')
+TAB_X0, TAB_GAP, TAB_Y = 890, 190, 652
 ELEMENTS = ('fire', 'grass', 'water', 'lightning', 'ice', 'poison', 'light')
 INK_OF = {v: k for k, v in stats.ELEMENT_OF.items()}   # 원소 → 잉크 색
 
@@ -39,15 +38,12 @@ COL_MARK, COL_NAME, COL_MAKE, COL_WIN, COL_LOSE, COL_EFFECT = 70, 104, 200, 436,
 ROW_HEAD, ROW_TOP, ROW_STEP = 590, 538, 56
 # 상성표: 칸 크기, 왼쪽 위 칸 가운데
 CELL_W, CELL_H, GRID_X, GRID_Y = 112, 52, 320, 540
-# 상태 이상 칸
-ST_NAME, ST_EFFECT, ST_FROM = 90, 240, 900
 
 tab = 'elements'
 buttons = []
 tab_buttons = {}
 splashes = []
 t = 0.0
-status_colors = {}
 
 
 def effect_text(el):
@@ -62,20 +58,6 @@ def effect_text(el):
         'poison': f'공격 시 {b.POISON_TURNS}턴 독 (턴마다 공격력 x{b.POISON_RATE:g})',
         'light': f'공격력 x{b.LIGHT_POWER:g}  |  공격 시 다음 턴 {b.BLIND_MISS * 100:g}% 빗나감',
     }[el]
-
-
-def status_rows():
-    """[(상태, 효과, 거는 쪽)]."""
-    b = battle
-    return [
-        ('bind', '다음 턴 아무 행동 못 함', '보스 스킬'),
-        ('burn', '턴 끝마다 피해  |  겹쳐 걸림', '보스 스킬'),
-        ('weak', f'주는 피해 x{b.WEAK_MUL:g}', '물 원소  |  보스 스킬'),
-        ('slow', '같은 단계에서 맨 뒤에 움직임', '물 원소  |  보스 스킬'),
-        ('freeze', f'제 차례마다 {b.THAW_CHANCE * 100:g}% 로 깨고 움직임  |  못 깨면 그 행동 못 함', '얼음 원소  |  보스 스킬'),
-        ('poison', '턴 끝마다 피해  |  겹쳐 걸림', '독 원소  |  보스 스킬'),
-        ('blind', f'상대를 치는 행동 {b.BLIND_MISS * 100:g}% 빗나감  |  모으던 힘도 흩어짐', '빛 원소'),
-    ]
 
 
 def mul(a, d, s=1.0):
@@ -94,9 +76,7 @@ def close():
 
 # ---------------------------------------------------------------- 모드
 def init():
-    global buttons, tab_buttons, tab, t, status_colors
-    import battle_mode   # 상태 이상 글씨 색은 전투 화면과 같게 (쓸 때 부른다)
-    status_colors = battle_mode.STATUS_COLORS
+    global buttons, tab_buttons, tab, t
     buttons = [Button(1150, 70, 'button_close.png', 'button_close_hover.png', close, 0.4, 'draw')]
     tab_buttons = {name: Button(TAB_X0 + TAB_GAP * i, TAB_Y, f'tab_{name}.png', f'tab_{name}_on.png',
                                 (lambda n=name: pick_tab(n)), 0.3 * i, 'guide') for i, name in enumerate(TABS)}
@@ -229,19 +209,6 @@ def draw_chart():
     text.draw(f'강할 때 x(1.25 + 0.25 x 세기)  |  약할 때 x{stats.LOSE_MUL:g}, 원소 효과 없음', 60, y - 32, 20, SOFT)
 
 
-def draw_status():
-    for x, word in ((ST_NAME, '상태 이상'), (ST_EFFECT, '효과'), (ST_FROM, '거는 쪽')):
-        text.draw(word, x, ROW_HEAD, 20, SOFT)
-    for i, (s, effect, source) in enumerate(status_rows()):
-        y = ROW_TOP - ROW_STEP * i
-        text.draw(battle.STATUS_NAMES[s], ST_NAME, y - 1, 26, status_colors.get(s, INK))
-        text.draw(effect, ST_EFFECT, y - 1, 20, INK)
-        text.draw(source, ST_FROM, y - 1, 20, SOFT)
-    y = ROW_TOP - ROW_STEP * 7 - 6
-    text.draw('약화 | 느려짐 | 눈부심 | 묶임은 맞은 다음 턴에만', 60, y, 20, SOFT)
-    text.draw('화상 | 독은 정한 턴 동안, 얼림은 깰 때까지', 60, y - 32, 20, SOFT)
-
-
 def draw():
     clear_canvas()
     prepare_mode.draw_scene()
@@ -251,7 +218,7 @@ def draw():
         b.draw()
     sel = tab_buttons[tab]   # 고른 칸: 밑에 펜 밑줄
     image('draw', 'ink_wave.png').draw(sel.x, sel.y - 36, 120, 12)
-    {'elements': draw_elements, 'chart': draw_chart, 'status': draw_status}[tab]()
+    {'elements': draw_elements, 'chart': draw_chart}[tab]()
     for s in splashes:
         s.draw()
     if t < FADE_IN:

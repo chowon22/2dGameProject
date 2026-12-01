@@ -1,6 +1,6 @@
 """원소 안내 화면 버튼 (image/guide/*.png). 다른 버튼과 같은 파스텔 손그림 쪽지 버튼.
 - button_guide.png: 준비 화면에서 여는 버튼 '원소'
-- tab_<elements|chart|status>.png, _on: 원소 / 상성표 / 상태 이상 칸 (고른 칸은 _on)
+- tab_<elements|chart>.png, _on: 원소 / 상성표 칸 (고른 칸은 _on)
 
 실행:  python tools/gen_guide.py
 """
@@ -12,7 +12,7 @@ import gen_title_pastel as pastel  # noqa: E402
 from sketch import PASTEL  # noqa: E402
 
 OUT = os.path.join(pastel.ROOT, 'image', 'guide')
-TABS = (('elements', '원소', 'lemon'), ('chart', '상성표', 'mint'), ('status', '상태 이상', 'pink'))
+TABS = (('elements', '원소', 'lemon'), ('chart', '상성표', 'mint'))
 
 
 def save(img, name):
