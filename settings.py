@@ -4,6 +4,7 @@ pico2d 와 무관한 순수 로직이라 따로 테스트할 수 있다.
 """
 import json
 import os
+import time
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'settings.json')
 
@@ -14,16 +15,20 @@ DEFAULTS = {
     'light_motes': True,  # 떠다니는 빛 입자·비눗방울 효과
     'night_buttons': True,  # 되찾은 색 밤: True = 밤 전용 버튼 / False = 낮과 같은 버튼
     'battle_speed': 0,   # 전투 속도: BATTLE_SPEEDS 의 몇 번째 (0 = x1)
-    'title_theme': 'doodle',  # 타이틀 그림체: 'doodle'(낙서체) / 'dreamy'(몽환) / 'sketchbook'(스케치북) / 'ink'(잉크로 물드는 동화) / 'pastel'(처음 만든 파스텔 수채화) / 'restore'(되찾은 색: 로고까지 물드는 파스텔, 낮) / 'restore_night'(되찾은 색 밤)
+    'title_theme': 'doodle',  # 타이틀 그림체: 'doodle'(낙서체) / 'dreamy'(몽환) / 'sketchbook'(스케치북) / 'ink'(잉크로 물드는 동화) / 'pastel'(처음 만든 파스텔 수채화) / 'restore'(되찾은 색: 로고까지 물드는 파스텔, 시각 따라 낮·밤) / 'restore_night'(되찾은 색 밤 고정)
 }
 
 BATTLE_SPEEDS = (1.0, 1.5, 2.0)   # 전투 속도 배율 (전투 화면 속도 버튼으로 차례로 바꾼다)
+NIGHT_FROM, NIGHT_TO = 19, 6   # 되찾은 색: 이 시각(시) 사이면 밤 그림 (19시 ~ 다음 날 6시 전)
 THEMES = ('doodle', 'dreamy', 'sketchbook', 'ink', 'pastel', 'restore', 'restore_night')
 
 _values = dict(DEFAULTS)
+_night = False   # load() 때 정한 낮·밤 (화면 도중에 그림이 섞여 바뀌지 않게 한 번만 정한다)
 
 
 def load(path=None):
+    global _night
+    _night = is_night()
     path = path or PATH
     _values.clear()
     _values.update(DEFAULTS)
@@ -48,6 +53,17 @@ def save(path=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(_values, f, ensure_ascii=False, indent=2)
+
+
+def is_night(now=None):
+    hour = time.localtime(time.time() if now is None else now).tm_hour
+    return hour >= NIGHT_FROM or hour < NIGHT_TO
+
+
+def title_theme():
+    """실제로 그릴 타이틀 그림체: 되찾은 색(restore)은 불러올 때 시각이 밤이면 밤 그림(restore_night)."""
+    theme = _values['title_theme']
+    return 'restore_night' if theme == 'restore' and _night else theme
 
 
 def get(key):

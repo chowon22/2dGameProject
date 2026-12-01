@@ -6,6 +6,7 @@
 - 시작하기(Enter/Space) → 세이브 파일 선택 창 → 로딩 화면(새 여정이면 도입 컷씬) → 준비 화면, 설정 → 설정 창, 끝내기(ESC) → 종료.
 - ↑ / ↓: (되찾은 색 밤) 밤 전용 버튼 ↔ 낮과 같은 버튼
 - 그림체는 settings 의 title_theme 그대로 (낙서체 · 몽환 · 스케치북 · 잉크 · 파스텔 · 되찾은 색 · 되찾은 색 밤). 화면에서 바꾸는 키는 없다
+- 되찾은 색은 타이틀이 열릴 때 시각을 보고 낮(6~19시)·밤(19~6시) 그림을 고른다 (settings.title_theme)
 - 잉크·파스텔 그림체는 흑백 세상에서 시작해 잉크통(모래시계)에서부터 수채 물감이 번져 색이 칠해진다
 - 되찾은 색 그림체는 로고 'Ink' 도 검정 잉크로 시작해, 물감이 닿으면 I·n·k 가 빨강·초록·파랑으로 물든다.
   모래시계 목에서 검정 잉크 방울이 떨어져 아래 칸에서 색 방울로 튀고, 버튼·비눗방울은 다 물든 뒤에 나타난다
@@ -266,7 +267,7 @@ def draw_dye():
 
 
 def layout():
-    return LAYOUTS.get(settings.get('title_theme'), LAYOUTS['default'])
+    return LAYOUTS.get(settings.title_theme(), LAYOUTS['default'])
 
 
 def draw_scene():

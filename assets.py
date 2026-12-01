@@ -62,7 +62,7 @@ def mask_hit(m, px, py):
 
 def folder(name):
     """folder('title') → 지금 고른 그림체의 타이틀 이미지 폴더."""
-    return THEME_FOLDERS[settings.get('title_theme')].get(name, name)
+    return THEME_FOLDERS[settings.title_theme()].get(name, name)
 
 
 def image(*parts):
