@@ -442,6 +442,23 @@ def crystal(sh, x, y, size, color, seed, ang=0.0):
                WHITE, seed, width=2.2)
 
 
+def prism(sh, base, ang, ln, w, color, seed):
+    """깎은 얼음 결정 기둥: base 에서 ang(0 = 위, 시계 방향 +) 쪽으로 ln 만큼, 끝이 뾰족하고 면이 나뉜다."""
+    dx, dy = math.sin(ang), -math.cos(ang)      # 기둥 방향
+    nx, ny = -dy, dx                             # 옆 방향
+
+    def at(u, v):
+        return (base[0] + dx * u + nx * v, base[1] + dy * u + ny * v)
+    body = [at(0, -w * 0.5), at(ln * 0.72, -w * 0.5), at(ln, 0), at(ln * 0.72, w * 0.5), at(0, w * 0.5)]
+    cut.filled(sh, body, color, 240, None, seed, width=0, solid=True)
+    lit = [at(0, -w * 0.5), at(ln * 0.72, -w * 0.5), at(ln, 0), at(ln * 0.72, -w * 0.08), at(0, -w * 0.08)]
+    sh.fill_poly(lit, light(color, 0.6), 220)                         # 빛 받는 면
+    sh.stroke([at(ln * 0.06, -w * 0.08), at(ln * 0.72, -w * 0.08), at(ln, 0)], 1.6, dark(color, 0.8), 200, amp=0.1)
+    sh.stroke([at(ln * 0.72, -w * 0.5), at(ln * 0.72, w * 0.5)], 1.4, dark(color, 0.8), 180, amp=0.1)
+    sh.stroke([at(ln * 0.2, -w * 0.3), at(ln * 0.6, -w * 0.3)], 2.0, WHITE, 230, amp=0.1)   # 반짝 줄
+    sh.stroke(body + [body[0]], 2.6, amp=0.3)
+
+
 def claw(sh, base, tip_c, size, color, seed, open_=0.35):
     """게 집게: 팔(관) 끝에 둥근 집게, 위 집게발이 벌어져 있다."""
     arm_c = bezier(base, (base[0] - size * 0.5, base[1] - size * 0.1), (tip_c[0] + size * 0.5, tip_c[1] + size * 0.3),
@@ -659,21 +676,43 @@ def kites():
     save_part(sh.result(), 'kite_small')
     part('kite_small', z=-1, pivot=[kx, ky + 30], point=[kx, ky - 70], hit=[kx - 44, ky - 56, kx + 44, ky + 48])
 
-    # 가오리 연 (가운데 오른쪽): 둥근 세모 몸에 긴 꼬리 둘
+    # 가오리 연 (가운데 오른쪽): 아래로 뾰족한 넓은 세모, 꼭짓점을 향해 겹친 V 줄무늬, 위 가장자리에 살대,
+    # 양 날개 끝에서 긴 줄무늬 꼬리가 바람에 나부낀다
     sh = sheet(W, H, 3721)
-    gx, gy = 318, 214
-    sh.stroke(bezier((gx, gy + 40), (gx - 20, gy + 100), SPOOL, SPOOL, 30), 1.6, (120, 110, 140), 220, amp=0.4)
+    gx, gy = 318, 206
+    lt, rt, tip = (gx - 92, gy - 36), (gx + 92, gy - 44), (gx + 4, gy + 62)
+    sh.stroke(bezier(tip, (gx - 16, gy + 110), SPOOL, SPOOL, 30), 1.6, (120, 110, 140), 220, amp=0.4)
     spool(sh)
-    for d in (-1, 1):
-        t = bezier((gx + d * 14, gy + 40), (gx + d * 30, gy + 90), (gx + d * 10, gy + 120), (gx + d * 40, gy + 160), 20)
-        sh.stroke(t, 5, GREEN, 240, amp=0.4)
-        sh.stroke(t, 1.6, PLUM, 200, amp=0.4)
-    ray = bezier((gx - 80, gy - 10), (gx - 60, gy - 60), (gx + 60, gy - 60), (gx + 80, gy - 10), 30) + \
-        bezier((gx + 80, gy - 10), (gx + 50, gy + 10), (gx + 20, gy + 40), (gx, gy + 44), 16)[1:] + \
-        bezier((gx, gy + 44), (gx - 20, gy + 40), (gx - 50, gy + 10), (gx - 80, gy - 10), 16)[1:]
-    kite_body(sh, ray, (GREEN, light(GREEN, 0.5), GREEN, light(GREEN, 0.5), GREEN), 3722, (gx - 6, gy - 8), 22)
+    for k, (root, c1, c2, end_) in enumerate(((lt, (-30, 50), (10, 100), (-14, 150)), (rt, (26, 60), (-16, 110), (20, 170)))):
+        tail = bezier(root, (root[0] + c1[0], root[1] + c1[1]), (root[0] + c2[0], root[1] + c2[1]),
+                      (root[0] + end_[0], root[1] + end_[1]), 30)
+        for i in range(len(tail) - 1):   # 띠마다 색이 바뀌는 리본
+            col = (GREEN, light(GREEN, 0.55), YELLOW, WHITE)[(i // 5) % 4]
+            sh.stroke(tail[i:i + 2], 7, col, 245, amp=0.2, taper=False)
+        sh.stroke(tube(tail, 8, 6)[:31], 1.6, PLUM, 210, amp=0.3)
+        sh.stroke(tube(tail, 8, 6)[31:], 1.6, PLUM, 210, amp=0.3)
+        ex, ey = tail[-1]
+        sh.stroke([(ex - 5, ey), (ex - 8, ey + 12)], 2.4, PLUM, 220, amp=0.2)
+        sh.stroke([(ex + 5, ey), (ex + 8, ey + 12)], 2.4, PLUM, 220, amp=0.2)
+    delta = [lt, rt, tip]
+    def paint(f):
+        f.fill_poly(delta, (252, 250, 244), 255)
+        for i, col in enumerate((GREEN, light(GREEN, 0.5), YELLOW, light(GREEN, 0.2))):   # 꼭짓점 쪽부터 겹친 V 줄무늬
+            d = 16 + i * 17
+            f.stroke([(lt[0], lt[1] - d), (tip[0], tip[1] - d * 1.6), (rt[0], rt[1] - d)], 13, col, 240, amp=0.2, taper=False)
+        f.wash(gx - 30, gy - 24, 34, 10, WHITE, alpha=150, layers=2, blur=3)
+    masked_fill(sh, delta, paint, 3722)
+    sh.stroke(delta + [delta[0]], 3.4)
+    sh.stroke([(lt[0] - 4, lt[1] + 1), (rt[0] + 4, rt[1] - 1)], 5, (60, 92, 70), 255, amp=0.3)   # 위 살대
+    sh.stroke([(gx, gy - 40), tip], 1.8, (150, 120, 100), 200, amp=0.3)                          # 가운데 살
+    fx, fy = gx - 4, gy - 8
+    face = roundish(fx, fy, 22, 19, 30)
+    cut.filled(sh, face, (252, 248, 240), 250, None, 3723, width=2.4, solid=True)
+    eyes(sh, (fx - 11, fx + 2), fy - 2, 3.7)
+    sh.stroke(bezier((fx - 9, fy + 7), (fx - 7, fy + 11), (fx - 1, fy + 11), (fx + 1, fy + 7), 8), 2.2)
+    cheeks(sh, (fx - 18, fx + 9), fy + 5, 4.4)
     save_part(sh.result(), 'kite_ray')
-    part('kite_ray', z=0, pivot=[gx, gy + 30], point=[gx + 10, gy - 62], hit=[gx - 82, gy - 50, gx + 82, gy + 46])
+    part('kite_ray', z=0, pivot=[gx, gy + 30], point=[gx + 10, gy - 62], hit=[gx - 94, gy - 50, gx + 94, gy + 64])
 
     # 큰 연 (맨 앞 왼쪽): 노랑 마름모, 번개 무늬, 나비 매듭 꼬리
     sh = sheet(W, H, 3741)
@@ -802,7 +841,7 @@ def scorpion():
         cut.filled(sh, seg, SAND, 250, (250, 236, 200), 3902 + i, width=3.2, solid=True)
         sh.wash(x + 3, y + 3, r * 0.45, r * 0.36, MAGENTA, alpha=110 + i * 12, layers=2, blur=2)
     save_part(sh.result(), 'scorpion_tail')
-    part('scorpion_tail', z=-1, pivot=[bx + 90, by - 10], point=[bx + 140, by - 270], hit=[bx - 30, by - 280, bx + 200, by - 20])
+    part('scorpion_tail', z=-2, pivot=[bx + 90, by - 10], point=[bx + 140, by - 270], hit=[bx - 30, by - 280, bx + 200, by - 20])
 
     # 몸통 (핵): 다리 여덟, 마디 몸, 얼굴
     sh = sheet(W, H, 3921)
@@ -829,12 +868,12 @@ def scorpion():
     save_part(sh.result(), 'scorpion_core')
     part('scorpion_core', z=0, pivot=[bx, by], point=[bx + 30, by + 90], hit=[bx - 120, by - 56, bx + 120, by + 56])
 
-    # 집게 (맨 앞): 빨간 집게 둘
+    # 집게 (몸 뒤에서 앞으로): 빨간 집게 둘, 팔 뿌리는 머리 뒤에 숨는다
     sh = sheet(W, H, 3941)
-    claw(sh, (bx - 90, by - 30), (bx - 140, by - 120), 54, RED, 3942, open_=0.4)
-    cx, cy = claw(sh, (bx - 100, by + 20), (bx - 160, by + 20), 54, RED, 3946, open_=0.3)
+    claw(sh, (bx - 64, by - 30), (bx - 150, by - 116), 54, RED, 3942, open_=0.4)
+    cx, cy = claw(sh, (bx - 70, by + 26), (bx - 166, by + 34), 54, RED, 3946, open_=0.3)
     save_part(sh.result(), 'scorpion_claw')
-    part('scorpion_claw', z=1, pivot=[bx - 95, by - 5], point=[bx - 200, by - 170],
+    part('scorpion_claw', z=-1, pivot=[bx - 70, by], point=[bx - 200, by - 170],
          hit=[cx - 90, by - 160, bx - 90, by + 60])
 
 
@@ -848,59 +887,88 @@ HOURGLASS = (   # (이름, 모래 색, 가운데 y, 반지름) 아래부터
 )
 
 
+def bulb_outline(cx, cy, r, up):
+    """모래시계 유리 방울: 넓은 쪽(up 이면 위)은 둥글고 반대쪽은 목으로 좁아진다. 목 끝은 가운데 ± NECK."""
+    s = -1 if up else 1                      # 목이 있는 쪽 (위 방울은 아래로 좁아진다)
+    neck = cy + s * r * 1.0
+    wide = cy - s * r * 0.45
+    far = cy - s * r * 0.95
+    left = bezier((cx - NECK, neck), (cx - r * 0.3, cy + s * r * 0.55), (cx - r * 1.08, cy + s * r * 0.2), (cx - r, wide), 18)
+    cap = bezier((cx - r, wide), (cx - r * 0.95, far), (cx + r * 0.95, far), (cx + r, wide), 24)[1:]
+    right = [(2 * cx - x, y) for x, y in reversed(left)][1:]
+    return left + cap + right, neck, far
+
+
+NECK = 9
+
+
 def hourglass_piece(i):
     name, sand, cy, r = HOURGLASS[i]
     W, H = 300, 400
     sh = sheet(W, H, 4001 + i * 10)
     cx = 150
     if name == 'waist':
-        # 허리: 가는 유리 목에 자홍 모래가 졸졸, 나무 고리, 양옆으로 짧은 나무 팔
+        # 허리: 가는 유리 목에 자홍 모래가 졸졸, 나무 띠에 자홍 보석, 양옆으로 나무 팔
         for d in (-1, 1):
-            arm = [(cx + d * 30, cy), (cx + d * 66, cy + 10), (cx + d * 84, cy - 20)]
-            sh.stroke(arm, 12, WOOD, 255, amp=0.3)
-            sh.stroke(arm, 2.4, PLUM, 220, amp=0.4)
-            cut.filled(sh, roundish(cx + d * 86, cy - 26, 11, 10, 20), WOOD, 250, None, 4002 + d, width=2.6, solid=True)
-        neck = bezier((cx - 30, cy - r), (cx - 8, cy - 10), (cx - 8, cy + 10), (cx - 30, cy + r), 16) + \
-            bezier((cx + 30, cy + r), (cx + 8, cy + 10), (cx + 8, cy - 10), (cx + 30, cy - r), 16)
+            arm = bezier((cx + d * 34, cy), (cx + d * 62, cy + 8), (cx + d * 80, cy - 4), (cx + d * 88, cy - 30), 14)
+            sh.stroke(arm, 11, WOOD, 255, amp=0.3)
+            sh.stroke(tube(arm, 11, 11)[:15], 2.2, PLUM, 220, amp=0.3)
+            sh.stroke(tube(arm, 11, 11)[15:], 2.2, PLUM, 220, amp=0.3)
+            cut.filled(sh, roundish(cx + d * 89, cy - 36, 11, 10, 20), (214, 170, 130), 255, None, 4002 + d, width=2.6, solid=True)
+        neck = bezier((cx - 26, cy - r), (cx - NECK, cy - r * 0.6), (cx - NECK, cy + r * 0.6), (cx - 26, cy + r), 16) +             bezier((cx + 26, cy + r), (cx + NECK, cy + r * 0.6), (cx + NECK, cy - r * 0.6), (cx + 26, cy - r), 16)
         def paint(f):
-            f.fill_poly(neck, GLASS, 230)
-            f.stroke([(cx, cy - r), (cx, cy + r)], 6, sand, 240, amp=0.3)
+            f.fill_poly(neck, GLASS, 235)
+            f.stroke([(cx, cy - r), (cx + 1, cy + r)], 4, sand, 240, amp=0.2, taper=False)   # 졸졸 흐르는 모래
+            f.wash(cx - 10, cy - r * 0.5, 3, 10, WHITE, alpha=220, layers=1, blur=1)
         masked_fill(sh, neck, paint, 4004)
-        sh.stroke(neck[:17], 3.4)
-        sh.stroke(neck[17:], 3.4)
-        ring = [(cx - 40, cy - 8), (cx + 40, cy - 8), (cx + 40, cy + 8), (cx - 40, cy + 8)]
-        cut.filled(sh, ring, sand, 245, light(sand, 0.5), 4005, width=3.2, solid=True)
+        sh.stroke(neck[:17], 3.2)
+        sh.stroke(neck[17:], 3.2)
+        band = [(cx - 38, cy - 9), (cx + 38, cy - 9), (cx + 38, cy + 9), (cx - 38, cy + 9)]
+        cut.filled(sh, band, WOOD, 250, (214, 170, 130), 4005, width=3.0, solid=True)
+        gem = [(cx, cy - 12), (cx + 10, cy), (cx, cy + 12), (cx - 10, cy)]
+        cut.filled(sh, gem, sand, 250, WHITE, 4006, width=2.4)
         return sh.result()
-    top = name == 'top'
-    # 유리 방울: 위가 넓은(아래 방울) / 아래가 넓은(위 방울) 둥근 유리, 나무 받침
-    plate_y = cy + r * 0.92 if not top else cy - r * 0.92
-    bulb = [(cx + math.cos(a) * r * (1.05 - 0.25 * (math.sin(a) if top else -math.sin(a))),
-             cy + math.sin(a) * r * 0.9) for a in [2 * math.pi * k / 60 for k in range(60)]]
+    up = name == 'top'
+    outline, neck_y, far_y = bulb_outline(cx, cy, r, up)
     def paint(f):
-        f.fill_poly(bulb, GLASS, 235)
-        if top:   # 위 방울: 모래가 아래쪽에 고여 흘러내린다
-            f.wash(cx, cy + r * 0.45, r * 0.7, r * 0.38, sand, alpha=240, layers=3, blur=3)
-        else:     # 아래 방울: 모래 언덕이 쌓였다
-            f.fill_poly([(cx - r, cy + r), (cx - r * 0.6, cy + r * 0.2), (cx, cy - r * 0.1), (cx + r * 0.6, cy + r * 0.2),
-                         (cx + r, cy + r)], sand, 230)
-        f.wash(cx - r * 0.45, cy - r * 0.3, r * 0.16, r * 0.4, WHITE, alpha=220, layers=2, blur=2)
-    masked_fill(sh, bulb, paint, 4006 + i)
-    sh.stroke(bulb + [bulb[0]], 3.8)
-    plate = [(cx - r * 1.16, plate_y - 9), (cx + r * 1.16, plate_y - 9), (cx + r * 1.16, plate_y + 9), (cx - r * 1.16, plate_y + 9)]
+        f.fill_poly(outline, GLASS, 235)
+        if up:   # 위 방울: 모래가 목 쪽으로 가라앉는다 (가운데가 움푹 꺼진 면)
+            surf = cy + r * 0.3
+            f.fill_poly([(cx - r * 1.2, surf - 4), (cx - r * 0.4, surf + 2), (cx, surf + 12), (cx + r * 0.4, surf + 2),
+                         (cx + r * 1.2, surf - 4), (cx + r * 1.2, cy + r * 1.3), (cx - r * 1.2, cy + r * 1.3)], sand, 235)
+            f.wash(cx + r * 0.3, surf + 14, r * 0.3, 8, light(sand, 0.4), alpha=180, layers=2, blur=2)
+        else:    # 아래 방울: 가운데로 쌓인 모래 언덕, 위에서 모래가 떨어진다
+            base = cy + r * 0.95
+            f.fill_poly([(cx - r * 1.2, base), (cx - r * 0.8, cy + r * 0.45), (cx - r * 0.2, cy + r * 0.05), (cx, cy),
+                         (cx + r * 0.2, cy + r * 0.05), (cx + r * 0.8, cy + r * 0.45), (cx + r * 1.2, base), (cx + r * 1.2, base + 40),
+                         (cx - r * 1.2, base + 40)], sand, 235)
+            f.stroke([(cx, neck_y), (cx + 1, cy)], 4, sand, 240, amp=0.2, taper=False)
+            f.wash(cx + r * 0.3, cy + r * 0.4, r * 0.3, 10, light(sand, 0.4), alpha=170, layers=2, blur=2)
+        f.wash(cx - r * 0.5, (cy + far_y) / 2, r * 0.13, r * 0.35, WHITE, alpha=230, layers=2, blur=2)   # 유리 반짝
+    masked_fill(sh, outline, paint, 4007 + i)
+    sh.stroke(outline, 3.8)
+    # 나무 틀: 넓은 쪽 판 + 양옆 기둥 (기둥은 목 높이까지)
+    plate_y = far_y - 10 if up else far_y + 10
+    plate = [(cx - r * 1.28, plate_y - 10), (cx + r * 1.28, plate_y - 10), (cx + r * 1.28, plate_y + 10), (cx - r * 1.28, plate_y + 10)]
+    for d in (-1, 1):
+        px = cx + d * r * 1.16
+        post = [(px, plate_y), (px, neck_y)]
+        sh.stroke(post, 9, WOOD, 255, amp=0.2)
+        sh.stroke([(px - 4.5, plate_y), (px - 4.5, neck_y)], 2.0, PLUM, 210, amp=0.2)
+        sh.stroke([(px + 4.5, plate_y), (px + 4.5, neck_y)], 2.0, PLUM, 210, amp=0.2)
+        sh.wash(px, neck_y, 7, 5, (214, 170, 130), alpha=255, layers=1, blur=0.6)   # 기둥 끝 마디
     cut.filled(sh, plate, WOOD, 250, (214, 170, 130), 4008 + i, width=3.2, solid=True)
-    for d in (-1, 1):   # 나무 기둥
-        sh.stroke([(cx + d * r * 1.05, plate_y), (cx + d * r * 1.05, cy + (r * 0.9 if top else -r * 0.9))], 6, WOOD, 255, amp=0.2)
-        sh.stroke([(cx + d * r * 1.05 - 3, plate_y), (cx + d * r * 1.05 - 3, cy + (r * 0.9 if top else -r * 0.9))], 1.8,
-                  PLUM, 200, amp=0.2)
-    if top:   # 얼굴: 위 방울 유리 너머로
-        eyes(sh, (cx - 26, cx), cy - 6, 6)
-        brow(sh, cx - 40, cy - 26, cx - 14, cy - 18)
-        brow(sh, cx + 12, cy - 26, cx - 12, cy - 18)
-        sh.stroke(bezier((cx - 20, cy + 10), (cx - 16, cy + 6), (cx - 8, cy + 6), (cx - 4, cy + 10), 8), 2.4)
-        cheeks(sh, (cx - 38, cx + 12), cy + 4, 6)
-    else:   # 밑동: 모래가 흘러내린 자국
-        sh.stroke(bezier((cx - 110, plate_y + 12), (cx - 50, plate_y + 20), (cx + 50, plate_y + 20), (cx + 110, plate_y + 12), 20),
-                  2.2, dark(SAND, 0.85), 200, amp=0.5)
+    if up:   # 얼굴: 모래 위 맑은 유리 너머로, 뚜껑 위 손잡이
+        cut.filled(sh, roundish(cx, plate_y - 18, 12, 9, 20), WOOD, 250, (214, 170, 130), 4011, width=2.6, solid=True)
+        ey = cy - r * 0.32
+        eyes(sh, (cx - 20, cx + 8), ey, 6)
+        brow(sh, cx - 34, ey - 20, cx - 10, ey - 12)
+        brow(sh, cx + 22, ey - 20, cx - 2, ey - 12)
+        sh.stroke(bezier((cx - 14, ey + 16), (cx - 10, ey + 11), (cx - 2, ey + 11), (cx + 2, ey + 16), 8), 2.4)
+        cheeks(sh, (cx - 32, cx + 20), ey + 9, 6)
+    else:    # 받침 아래 작은 나무 발 둘
+        for d in (-1, 1):
+            cut.filled(sh, roundish(cx + d * r * 0.85, plate_y + 16, 13, 8, 20), WOOD, 250, None, 4012 + d, width=2.6, solid=True)
     return sh.result()
 
 
@@ -1005,18 +1073,20 @@ def whale():
     W, H = _SIZE[:] = 460, 400
     cx, cy = 206, 270
 
-    # 물기둥 (맨 뒤, 원거리)
+    # 얼음 물기둥 (맨 뒤, 원거리): 숨구멍에서 솟구친 물이 그대로 얼어 깎은 얼음 결정 다발이 되었다
     sh = sheet(W, H, 4201)
     sx, sy = cx - 10, cy - 76
-    col = bezier((sx - 14, sy), (sx - 30, sy - 60), (sx - 20, sy - 110), (sx - 6, sy - 140), 20) + \
-        bezier((sx + 6, sy - 140), (sx + 20, sy - 110), (sx + 30, sy - 60), (sx + 14, sy), 20)
-    cut.filled(sh, col, light(CYAN, 0.4), 235, WHITE, 4202, width=3.0)
-    for i, (dx, dy, r) in enumerate(((-40, -140, 18), (-4, -160, 21), (34, -140, 18), (-56, -114, 11), (54, -110, 11))):
-        cut.filled(sh, roundish(sx + dx, sy + dy, r, r * 0.9, 24), light(CYAN, 0.3), 235, WHITE, 4203 + i, width=2.6)
-    for i, (dx, dy) in enumerate(((-66, -84), (66, -80), (40, -176))):
-        crystal(sh, sx + dx, sy + dy, 18, CYAN, 4210 + i, 0.3 * (i - 1))
+    spikes = ((-0.95, 62, 15), (0.9, 66, 15), (-0.55, 100, 19), (0.5, 96, 19), (-0.22, 132, 22), (0.24, 124, 21), (0.0, 156, 25))
+    for i, (ang, ln, w) in enumerate(spikes):   # 옆(뒤)부터 가운데(앞)로
+        prism(sh, (sx + ang * 10, sy + 4), ang, ln, w, light(CYAN, 0.25 + 0.05 * (i % 3)), 4202 + i)
+    for i, (dx, dy, size, a) in enumerate(((-78, -120, 16, -0.6), (74, -128, 14, 0.7), (-36, -160, 12, -0.3),
+                                           (44, -152, 13, 0.4), (-96, -70, 10, -1.0), (92, -64, 10, 1.1))):   # 튀는 얼음 조각
+        prism(sh, (sx + dx, sy + dy), a, size * 2, size * 0.7, light(CYAN, 0.45), 4220 + i)
+    for x, y, r in ((sx - 20, sy - 150, 8), (sx + 30, sy - 186, 7), (sx - 60, sy - 40, 6), (sx + 58, sy - 96, 7)):
+        bg.sparkle_stroke(sh, x, y, r, WHITE, 245, 2.0)
+    cut.filled(sh, roundish(sx, sy + 2, 26, 9, 24), light(CYAN, 0.5), 240, WHITE, 4230, width=2.6)   # 숨구멍 서리
     save_part(sh.result(), 'whale_spout')
-    part('whale_spout', z=-2, pivot=[sx, sy], point=[sx + 100, sy - 150], hit=[sx - 60, sy - 180, sx + 60, sy])
+    part('whale_spout', z=-2, pivot=[sx, sy], point=[sx + 100, sy - 150], hit=[sx - 80, sy - 190, sx + 80, sy])
 
     # 꼬리 (뒤, 원거리): 몸 오른쪽 끝에서 위로 젖힌 꼬리지느러미, 노란 번개 무늬
     sh = sheet(W, H, 4221)
@@ -1289,13 +1359,16 @@ def overlap(cx, by, other):
 
 
 def sync_points():
-    """data/monsters.json 의 부위 point 를 META 와 맞춘다 (그 줄의 "point": [x, y] 만 바꾼다)."""
+    """data/monsters.json 의 부위 part(z·center·pivot·point·hit) 를 META 와 맞춘다 (part 만 바꾼다)."""
+    import json
     import re
     path = os.path.join(cut.ROOT, 'data', 'monsters.json')
     text = open(path, encoding='utf-8').read()
     for n, m in META.items():
-        pat = re.compile(r'("%s": \{.*?"point": )\[[^\]]*\]' % re.escape(n), re.S)
-        text, k = pat.subn(lambda mo: mo.group(1) + '[%d, %d]' % tuple(m['point']), text, count=1)
+        part_ = {k: ([round(v) for v in m[k]] if isinstance(m[k], list) else m[k])
+                 for k in ('z', 'center', 'pivot', 'point', 'hit') if k in m}
+        pat = re.compile(r'("%s": \{.*?"part": )\{[^}]*\}' % re.escape(n), re.S)
+        text, k = pat.subn(lambda mo: mo.group(1) + json.dumps(part_, separators=(', ', ': ')), text, count=1)
         if not k:
             print('no json entry', n)
     open(path, 'w', encoding='utf-8').write(text)

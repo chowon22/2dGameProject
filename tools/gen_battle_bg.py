@@ -385,11 +385,19 @@ def w4():
     g = GROUND_Y + 6
     for x, hgt, crown, tint in ((160, 260, 60, PASTEL['mint']), (600, 300, 70, (170, 214, 150)), (1080, 250, 58, PASTEL['mint'])):
         leaning_tree(mid, x, g, hgt, crown, tint)
-    for x in range(40, W, 70):   # 바람에 눕는 긴 풀
-        for k in range(3):
-            bx = x + k * 8
-            mid.stroke(bezier((bx, GROUND_Y + 4), (bx - 4, GROUND_Y - 20), (bx - 16, GROUND_Y - 34), (bx - 30, GROUND_Y - 40), 10),
-                       2.2, (110, 150, 110), 220, amp=0.3)
+    x = 10.0
+    while x < W:   # 바람에 눕는 긴 풀: 포기마다 간격·키·눕는 정도·잎 수가 다르고, 군데군데 비어 있다
+        r = mid.rng
+        n = r.choice((1, 2, 2, 3, 3, 4, 5))
+        hgt = r.uniform(18, 46)
+        lean = r.uniform(0.5, 1.1)
+        for k in range(n):
+            bx = x + k * r.uniform(4, 9)
+            h = hgt * r.uniform(0.6, 1.15)
+            l = h * lean * r.uniform(0.7, 1.2)
+            mid.stroke(bezier((bx, GROUND_Y + 4), (bx - l * 0.1, GROUND_Y - h * 0.5), (bx - l * 0.45, GROUND_Y - h * 0.85),
+                              (bx - l * 0.8, GROUND_Y - h), 10), r.uniform(1.8, 2.6), (110, 150, 110), r.randint(170, 230), amp=0.3)
+        x += r.uniform(28, 120) if r.random() > 0.15 else r.uniform(140, 220)
     for i in range(14):   # 날리는 잎
         x, y = mid.rng.uniform(0, W), mid.rng.uniform(260, 520)
         mid.wash(x, y, 6, 3, (130, 190, 120), alpha=230, layers=1, blur=0.6)
