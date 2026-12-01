@@ -276,7 +276,14 @@ def finish_battle(res):
     sound.sfx('win' if res == 'win' else 'lose')
 
 
-AREA_SOUND = {'splash': 'splash', 'flame_wave': 'burn', 'stomp': 'sink', 'burst': 'blast'}   # 범위 기술 소리
+AREA_SOUND = {'splash': 'splash', 'flame_wave': 'burn', 'stomp': 'sink', 'burst': 'blast',   # 범위 기술 소리
+              'eruption': 'blast', 'shell_spin': 'sink', 'thunder': 'zap', 'phoenix': 'blast',
+              'tail_whip': 'sink', 'leaf_blade': 'swing', 'spore': 'poison',
+              'bubble': 'splash', 'wave': 'splash', 'blizzard': 'freeze',
+              'gust': 'swing', 'gale': 'blast', 'quake': 'sink',
+              'sand_sweep': 'sink', 'sand_storm': 'blast', 'time_slow': 'slow',
+              'drum': 'sink', 'hail': 'freeze', 'tidal': 'splash',
+              'scribble': 'hit', 'ruler': 'swing', 'paint_sweep': 'burn', 'paint_rain': 'splash', 'ink_flood': 'blast'}
 
 
 def init():

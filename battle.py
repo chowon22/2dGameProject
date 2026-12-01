@@ -33,7 +33,8 @@
 - 핵(core)은 감싼 부위(guard: 대장은 두 팔과 날개)가 하나라도 남아 있으면 칠 수 없다 (locked). 다 없애면 드러난다
 - 핵이 쓰러지면 남은 부위도 함께 무너진다 (fallen)
 - 보스 공격 스킬: 몬스터마다 attack 에 적힌 스킬로 친다. area 스킬은 닿는 아군 모두를 (도발에 끌리지 않는다),
-  bind 스킬은 맞은 아군을 묶어 다음 턴 아무 행동도 못 하게 한다 (고르기 없이 '묶임'으로 넘어간다)
+  bind 스킬은 맞은 아군을 묶어 다음 턴 아무 행동도 못 하게 한다 (고르기 없이 '묶임'으로 넘어간다).
+  에피 1~7 보스 스킬은 맞은 아군을 얼리거나(freeze: 확률), 독을 걸거나(poison: 턴 수), 느려지게(slow) 하기도 한다
 - 탑(stack): 부위가 아래(0)부터 쌓여 있다. 아래 칸이 쓰러지면 남은 칸들이 한 칸씩 내려앉아 아래 칸들의 자리를
   차지한다 (sunk)
 - 거리(dist): 부위마다 0, 1, 2… 근거리는 거리 0 인 부위만 (어느 줄에서든) 친다. 거리 0 부위가 다 없어지면
@@ -105,6 +106,56 @@ SKILLS = {
     'tackle': {'name': '쿵 박치기', 'power': 1.0, 'reach': None},
     'stomp': {'name': '쿵쿵 밟기', 'power': 0.9, 'reach': None, 'area': 'front', 'charge': True},
     'burst': {'name': '세 색 폭발', 'power': 1.4, 'reach': 'far', 'area': 'all', 'charge': True},
+    # 에피 1~7 보스 스킬. freeze: 맞히면 얼릴 확률 / poison: (턴 수) 턴이 끝날 때마다 독 피해 / slow: 다음 턴 느려짐
+    # 에피 1 불타던 언덕
+    'bite': {'name': '물어뜯기', 'power': 1.2, 'reach': None},
+    'lava': {'name': '용암 뱉기', 'power': 0.9, 'reach': 'far', 'burn': 2},
+    'eruption': {'name': '화산 분화', 'power': 1.0, 'reach': 'far', 'area': 'all', 'charge': True, 'burn': 1},
+    'shell_spin': {'name': '껍질 회전', 'power': 1.0, 'reach': None, 'area': 'front', 'charge': True},
+    'peck': {'name': '쪼기', 'power': 1.1, 'reach': None},
+    'dive': {'name': '급강하', 'power': 1.8, 'reach': None, 'charge': True},
+    'feather': {'name': '불깃 쏘기', 'power': 0.9, 'reach': 'far', 'burn': 1},
+    'spark': {'name': '찌릿 번개', 'power': 1.0, 'reach': 'far', 'slow': True},
+    'thunder': {'name': '천둥 내리치기', 'power': 1.1, 'reach': 'far', 'area': 'all', 'charge': True},
+    'phoenix': {'name': '잿불 폭발', 'power': 1.3, 'reach': 'far', 'area': 'all', 'charge': True, 'burn': 2},
+    # 에피 2 덩굴 늪
+    'tail_whip': {'name': '꼬리 후려치기', 'power': 0.8, 'reach': None, 'area': 'front'},
+    'squeeze': {'name': '휘감아 조이기', 'power': 0.9, 'reach': None, 'bind': True},
+    'venom': {'name': '독 이빨', 'power': 1.0, 'reach': None, 'poison': 3},
+    'leaf_blade': {'name': '잎날 베기', 'power': 0.8, 'reach': None, 'area': 'front', 'weak': True},
+    'spore': {'name': '독 꽃가루', 'power': 0.5, 'reach': 'far', 'area': 'all', 'poison': 2},
+    'devour': {'name': '통째로 삼키기', 'power': 1.6, 'reach': None, 'charge': True, 'drain': 0.5},
+    # 에피 3 얼어붙은 호수
+    'pinch': {'name': '집게 집기', 'power': 1.3, 'reach': None},
+    'frost_pinch': {'name': '서리 집게', 'power': 1.0, 'reach': None, 'freeze': 0.5},
+    'bubble': {'name': '거품 방울', 'power': 0.5, 'reach': 'far', 'area': 'all', 'slow': True},
+    'sting': {'name': '얼음 침', 'power': 1.0, 'reach': None, 'freeze': 0.4},
+    'wave': {'name': '물결 휩쓸기', 'power': 0.8, 'reach': None, 'area': 'front', 'slow': True},
+    'blizzard': {'name': '눈보라', 'power': 1.1, 'reach': 'far', 'area': 'all', 'charge': True, 'freeze': 0.3},
+    # 에피 4 바람 골짜기
+    'gust': {'name': '돌풍', 'power': 0.7, 'reach': None, 'area': 'front', 'weak': True},
+    'gale': {'name': '대폭풍', 'power': 1.3, 'reach': 'far', 'area': 'all', 'charge': True, 'weak': True},
+    'smash': {'name': '내려찍기', 'power': 1.3, 'reach': None},
+    'quake': {'name': '땅 울림', 'power': 1.1, 'reach': None, 'area': 'front', 'charge': True},
+    # 에피 5 모래 들판
+    'sand_sweep': {'name': '모래 휩쓸기', 'power': 0.8, 'reach': None, 'area': 'front', 'weak': True},
+    'sand_storm': {'name': '모래 폭풍', 'power': 1.1, 'reach': 'far', 'area': 'all', 'charge': True, 'weak': True},
+    'sand_slam': {'name': '모래 내려찍기', 'power': 1.2, 'reach': None},
+    'time_slow': {'name': '시간 늦추기', 'power': 0.4, 'reach': 'far', 'area': 'all', 'slow': True},
+    # 에피 6 구름 다리
+    'drum': {'name': '천둥 북', 'power': 0.8, 'reach': None, 'area': 'front'},
+    'hail': {'name': '우박', 'power': 1.1, 'reach': 'far', 'area': 'all', 'charge': True, 'freeze': 0.25},
+    'fin_slap': {'name': '지느러미 치기', 'power': 1.2, 'reach': None},
+    'geyser': {'name': '얼음 물기둥', 'power': 1.0, 'reach': 'far', 'freeze': 0.4},
+    'tidal': {'name': '해일', 'power': 1.3, 'reach': 'far', 'area': 'all', 'charge': True, 'weak': True, 'slow': True},
+    # 에피 7 남자의 작업실
+    'stab': {'name': '콕 찌르기', 'power': 1.3, 'reach': None},
+    'scribble': {'name': '낙서 난사', 'power': 0.9, 'reach': 'far', 'area': 'all', 'charge': True},
+    'erase': {'name': '지우기', 'power': 1.0, 'reach': None, 'weak': True},
+    'ruler': {'name': '자로 쓸기', 'power': 0.8, 'reach': None, 'area': 'front'},
+    'paint_sweep': {'name': '물감 휩쓸기', 'power': 0.8, 'reach': None, 'area': 'front', 'burn': 1},
+    'paint_rain': {'name': '물감 비', 'power': 0.5, 'reach': 'far', 'area': 'all', 'poison': 2},
+    'ink_flood': {'name': '검정 잉크 범람', 'power': 1.5, 'reach': 'far', 'area': 'all', 'charge': True, 'weak': True},
 }
 STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화', 'freeze': '얼림', 'slow': '느려짐', 'poison': '독'}
 ROLE_SKILLS = {'tank': ['taunt'], 'melee': ['drain'], 'support': ['share']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
@@ -547,7 +598,7 @@ class Battle:
 
     def hit(self, f, t, skill, power=None):
         """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'statuses', 'fallen', 'sunk', 'scorch'}.
-        statuses: 새로 건 상태 이상 ('bind' / 'burn' / 'weak' / 'freeze'). scorch: 불 원소가 이어 준 화상 피해
+        statuses: 새로 건 상태 이상 ('bind' / 'burn' / 'weak' / 'freeze' / 'slow' / 'poison'). scorch: 불 원소가 이어 준 화상 피해
         (defer_scorch 면 대신 scorch_due: True, 나중에 scorch(f, t) 로). power: 스킬 배율 대신 (번개 두 번째 징)."""
         dmg = self.damage(f, t, skill, power)
         before = t.hp
@@ -587,6 +638,15 @@ class Battle:
             if sk.get('weak'):
                 t.weak = self.round + 1
                 r['statuses'].append('weak')
+            if sk.get('slow'):
+                t.slow = self.round + 1
+                r['statuses'].append('slow')
+            if sk.get('poison'):
+                t.poison.append([sk['poison'], max(1, round(f.atk * POISON_RATE))])
+                r['statuses'].append('poison')
+            if sk.get('freeze') and not t.frozen and self.rng.random() < sk['freeze']:
+                t.frozen = True
+                r['statuses'].append('freeze')
         r['fallen'] = self.collapse(t)
         return r
 

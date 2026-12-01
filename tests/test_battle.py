@@ -788,5 +788,56 @@ class ElementEffectTest(unittest.TestCase):
         self.assertTrue(0.4 < acted / 400 < 0.6)                        # 50%
 
 
+
+class BossSkillEffectTest(unittest.TestCase):
+    """에피 1~7 보스 스킬 효과: 얼림(확률)·독(턴 수)·느려짐."""
+
+    def make(self, seed=1):
+        boss = battle.Fighter('enemy', 0, {'hp': 100, 'atk': 20, 'boss': 'x', 'dist': 0})
+        hero = battle.Fighter('ally', 0, {'hp': 500, 'atk': 1, 'role': 'tank'})
+        return battle.Battle([hero], [boss], random.Random(seed)), boss, hero
+
+    def test_skill_effects_are_listed(self):
+        for sk in battle.SKILLS.values():
+            self.assertIn('name', sk)
+            if 'freeze' in sk:
+                self.assertTrue(0 < sk['freeze'] <= 1)
+
+    def test_poison_skill(self):
+        b, boss, hero = self.make()
+        r = b.hit(boss, hero, 'venom')
+        self.assertIn('poison', r['statuses'])
+        self.assertEqual(hero.poison, [[3, round(20 * battle.POISON_RATE)]])
+        hp = hero.hp
+        b.end_round()
+        self.assertEqual(hero.hp, hp - round(20 * battle.POISON_RATE))   # 턴 끝 독 피해
+
+    def test_slow_skill(self):
+        b, boss, hero = self.make()
+        r = b.hit(boss, hero, 'spark')
+        self.assertIn('slow', r['statuses'])
+        self.assertIn('slow', hero.statuses(b.round + 1))   # 다음 턴 느려짐
+
+    def test_freeze_skill_chance(self):
+        frozen = 0
+        for seed in range(200):
+            b, boss, hero = self.make(seed)
+            frozen += 'freeze' in b.hit(boss, hero, 'frost_pinch')['statuses']
+        self.assertTrue(70 < frozen < 130)                   # 50%
+
+    def test_tidal_weak_and_slow(self):
+        b, boss, hero = self.make()
+        r = b.hit(boss, hero, 'tidal')
+        self.assertIn('weak', r['statuses'])
+        self.assertIn('slow', r['statuses'])
+
+    def test_devour_drains(self):
+        b, boss, hero = self.make()
+        boss.hp = 50
+        r = b.hit(boss, hero, 'devour')
+        self.assertEqual(r['drained'], round(r['dmg'] * 0.5))
+        self.assertEqual(boss.hp, 50 + r['drained'])
+
+
 if __name__ == '__main__':
     unittest.main()
