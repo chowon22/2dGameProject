@@ -1,7 +1,7 @@
 """원소 안내 화면. 준비 화면의 '원소' 를 누르면 그 위에 뜬다 (push_mode).
 
 칸 셋 (위 오른쪽 칸 버튼):
-- 원소: 원소마다 마크, 만드는 법(잉크병), 강한 원소, 약한 원소, 원소 효과. 아래에 원소·세기 규칙
+- 원소: 원소마다 마크, 재료(잉크병), 강한 원소, 약한 원소, 원소 효과. 아래에 원소·세기 규칙
 - 상성표: 치는 원소(줄) x 맞는 원소(칸) 배율표 (세기 100% 기준). 아래에 배율 식
 - 상태 이상: 이름, 효과, 거는 쪽
 숫자는 모두 stats·battle 상수에서 가져와 규칙을 고치면 안내도 따라 바뀐다.
@@ -166,7 +166,7 @@ def draw_marks(elements, x, y, size=26, gap=32):
 
 
 def draw_recipe(color, x, y):
-    """만드는 법: 기본 잉크는 병 하나, 섞은 잉크는 재료 병 + 병 + ... (하양은 열리는 에피도)."""
+    """재료: 기본 잉크는 병 하나, 섞은 잉크는 재료 병 + 병 + ... (하양은 열리는 에피도)."""
     inks = painter.MIXES.get(color, (color,))
     step = 44
     for i, c in enumerate(inks):
@@ -183,7 +183,7 @@ def draw_recipe(color, x, y):
 
 
 def draw_elements():
-    for x, word in ((COL_NAME - 34, '원소'), (COL_MAKE, '만드는 법'), (COL_WIN, '강함'), (COL_LOSE, '약함'),
+    for x, word in ((COL_NAME - 34, '원소'), (COL_MAKE, '재료'), (COL_WIN, '강함'), (COL_LOSE, '약함'),
                     (COL_EFFECT, '원소 효과 (세기 100% 부터)')):
         text.draw(word, x, ROW_HEAD, 20, SOFT)
     for i, el in enumerate(ELEMENTS):
