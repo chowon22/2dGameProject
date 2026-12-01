@@ -1224,9 +1224,9 @@ def inkbottle():
     save_part(sh.result(), 'ink_palette')
     part('ink_palette', z=-2, pivot=[cx + 40, cy - 80], point=[px + 30, py - 82], hit=[px - 96, py - 66, px + 96, py + 66])
 
-    # 물감 튜브 꼬리 (뒤 오른쪽 아래, 원거리)
+    # 물감 튜브 꼬리 (뒤 오른쪽 아래, 원거리): 병 뒤에서 오른쪽 밖으로 휘어 나와 위로 말려 올라간다
     sh = sheet(W, H, 4421)
-    tail = bezier((cx + 60, cy + 90), (cx + 110, cy + 120), (cx + 130, cy + 80), (cx + 128, cy + 30), 20)
+    tail = bezier((cx + 70, cy + 100), (cx + 150, cy + 128), (cx + 164, cy + 60), (cx + 144, cy - 6), 20)
     open_tube(sh, tail, 40, 46, (234, 232, 240), 4422)
     tx, ty = tail[-1]
     cut.filled(sh, [(tx - 26, ty + 4), (tx + 26, ty + 4), (tx + 26, ty - 20), (tx - 26, ty - 20)], GREEN, 245,
@@ -1237,7 +1237,7 @@ def inkbottle():
         bezier((tx + 4, ty - 70), (tx + 22, ty - 80), (tx + 28, ty - 54), (tx + 8, ty - 40), 12)[1:]
     cut.filled(sh, blob, GREEN, 245, light(GREEN, 0.6), 4425, width=2.6)
     save_part(sh.result(), 'ink_tube')
-    part('ink_tube', z=-1, pivot=[cx + 60, cy + 90], point=[tx + 50, ty - 50], hit=[tx - 40, ty - 80, tx + 40, cy + 130])
+    part('ink_tube', z=-1, pivot=[cx + 70, cy + 100], point=[tx + 50, ty - 50], hit=[tx - 40, ty - 80, tx + 40, cy + 130])
 
     # 잉크통 (핵)
     sh = sheet(W, H, 4441)
@@ -1265,9 +1265,9 @@ def inkbottle():
     save_part(sh.result(), 'ink_core')
     part('ink_core', z=0, pivot=[cx, cy], point=[cx, cy + 134], hit=[cx - 114, cy - 160, cx + 114, cy + 110])
 
-    # 펜 팔 (앞 아래): 병 왼쪽 아래에서 뻗은 팔 끝에 파란 잉크가 맺힌 펜촉
+    # 펜 팔 (앞 아래): 병 왼쪽 옆구리에서 앞으로 뻗은 팔 끝에 파란 잉크가 맺힌 펜촉 (땅에 끌리지 않게 몸 가운데 높이)
     sh = sheet(W, H, 4461)
-    arm = bezier((cx - 100, cy + 60), (cx - 140, cy + 70), (cx - 150, cy + 90), (cx - 166, cy + 100), 20)
+    arm = bezier((cx - 100, cy + 50), (cx - 146, cy + 56), (cx - 168, cy + 34), (cx - 186, cy + 22), 20)
     open_tube(sh, arm, 30, 26, INKC, 4462)
     nx, ny = arm[-1]
     nib = [(nx + 6, ny - 20), (nx - 70, ny + 10), (nx + 6, ny + 22)]
@@ -1277,22 +1277,22 @@ def inkbottle():
     sh.wash(nx - 64, ny + 10, 8, 6, BLUE, alpha=240, layers=2, blur=1)
     cut.filled(sh, drop_pts(nx - 70, ny + 34, 7), BLUE, 240, WHITE, 4464, width=2.0)
     save_part(sh.result(), 'ink_pen')
-    part('ink_pen', z=1, pivot=[cx - 100, cy + 60], point=[nx - 30, ny + 60], hit=[nx - 74, ny - 30, cx - 100, ny + 40])
+    part('ink_pen', z=1, pivot=[cx - 100, cy + 50], point=[nx - 30, ny + 60], hit=[nx - 74, ny - 30, cx - 100, ny + 40])
 
-    # 붓 팔 (맨 앞 위): 병 왼쪽 어깨에서 뻗은 팔이 쥔 굵은 붓, 붓끝에 빨강
+    # 붓 팔 (맨 앞 위): 병 왼쪽 어깨에서 밖으로 길게 뻗은 팔이 굵은 붓을 위로 치켜든다, 붓끝에 빨강
     sh = sheet(W, H, 4481)
-    arm = bezier((cx - 96, cy - 50), (cx - 130, cy - 60), (cx - 140, cy - 80), (cx - 150, cy - 100), 20)
+    arm = bezier((cx - 100, cy - 40), (cx - 150, cy - 44), (cx - 172, cy - 66), (cx - 180, cy - 94), 20)
     open_tube(sh, arm, 30, 26, INKC, 4482)
     hx, hy = arm[-1]
-    handle = [(hx + 24, hy + 24), (hx - 46, hy - 46)]
+    handle = [(hx + 10, hy + 26), (hx - 18, hy - 60)]   # 거의 곧추 세워 쥔다
     sh.stroke(handle, 14, (176, 128, 92), 255, amp=0.2)
     sh.stroke(handle, 2.4, PLUM, 220, amp=0.2)
-    tipc = bezier((hx - 40, hy - 52), (hx - 70, hy - 48), (hx - 86, hy - 70), (hx - 96, hy - 96), 12) + \
-        bezier((hx - 96, hy - 96), (hx - 70, hy - 88), (hx - 50, hy - 76), (hx - 52, hy - 40), 12)[1:]
+    tipc = bezier((hx - 26, hy - 56), (hx - 46, hy - 70), (hx - 50, hy - 100), (hx - 40, hy - 126), 12) + \
+        bezier((hx - 40, hy - 126), (hx - 22, hy - 104), (hx - 8, hy - 84), (hx - 12, hy - 58), 12)[1:]
     cut.filled(sh, tipc, RED, 245, light(RED, 0.5), 4483, width=3.0)
     cut.filled(sh, roundish(hx, hy, 18, 16, 24), INKC, 255, None, 4484, width=3.0, solid=True)   # 쥔 손
     save_part(sh.result(), 'ink_brush')
-    part('ink_brush', z=2, pivot=[cx - 96, cy - 50], point=[hx - 30, hy - 112], hit=[hx - 100, hy - 100, hx + 30, hy + 30])
+    part('ink_brush', z=2, pivot=[cx - 100, cy - 40], point=[hx - 30, hy - 140], hit=[hx - 56, hy - 130, hx + 30, hy + 30])
 
 
 # 보스 크기 배율 (실제 크기 기반: 유닛 하나를 1m 쯤으로 보고 크기를 눌러 맞춘다. 전투 화면은 도화지 아래 가운데를 땅에 두고 키운다).
