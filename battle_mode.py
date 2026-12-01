@@ -26,6 +26,7 @@
   탑(0-4)은 칸마다 발밑을 축으로 기우뚱하고, 아래 칸이 쓰러지면 위 칸들이 툭 떨어져 내려앉는다 (update_tower)
 """
 import math
+import os
 
 from pico2d import (clear_canvas, update_canvas, draw_rectangle, get_events, SDL_QUIT, SDL_KEYDOWN, SDL_MOUSEMOTION,
                     SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDLK_ESCAPE)
@@ -263,9 +264,12 @@ def make_views():
 
 
 def music():
-    """이 전투의 배경음 (sound.on_mode 가 부른다): 보스 스테이지면 보스곡."""
+    """이 전투의 배경음 (sound.on_mode 가 부른다): 보스 스테이지면 보스곡, 아니면 그 에피 전투곡."""
     st = stages.stage(stage_id) or {}
-    return 'boss' if st.get('boss') else 'battle'
+    if st.get('boss'):
+        return 'boss'
+    mine = f'battle_w{stage_id.split("-")[0]}'   # 에피마다 잡몹 전투곡 (tools/gen_bgm_ep.py), 에피 0 은 battle
+    return mine if os.path.exists(os.path.join(sound.DIR, 'bgm', mine + '.wav')) else 'battle'
 
 
 def finish_battle(res):
