@@ -61,8 +61,11 @@ class StatsTest(unittest.TestCase):
         self.assertLess(stats.element_mul(weak, grass), stats.element_mul(fire, grass))   # 많이 칠할수록 세게
         self.assertLess(stats.element_mul(fire, grass), stats.element_mul(big, grass))    # 100% 넘어서도
         self.assertAlmostEqual(stats.element_mul(big, grass), 1.75)
-        self.assertAlmostEqual(stats.element_mul(big, water), 0.6)                         # 지는 쪽도 더 크게 진다
-        self.assertEqual(stats.element_mul({'element': 'fire', 'strength': 10}, water), stats.LOSE_MUL_MIN)
+        self.assertEqual(stats.element_mul(big, water), stats.LOSE_MUL)                     # 약하면 세기와 상관없이
+        self.assertEqual(stats.element_mul(weak, water), stats.LOSE_MUL)
+        light = {'element': 'light', 'strength': 1.0}
+        for d in ('fire', 'grass', 'water', 'lightning', 'ice', 'poison'):
+            self.assertGreater(stats.element_mul(light, {'element': d}), 1, d)
 
     def test_body_type(self):
         small, large = stats.unit_stats(unit('tank', ink=150, body='small')), stats.unit_stats(unit('tank', ink=150, body='large'))
@@ -866,6 +869,22 @@ class ElementEffectTest(unittest.TestCase):
         hero.strength = 0.9
         r = b.execute(b.action(hero, 'attack', foe))
         self.assertNotIn('blind', r['statuses'])
+
+    def test_light_raises_damage(self):
+        b, hero, (foe,) = self.make('light', [1])
+        full = b.damage(hero, foe)
+        hero.strength = 0.9                                             # 세기 100% 가 안 되면 공격력은 그대로
+        self.assertAlmostEqual(full / b.damage(hero, foe), battle.LIGHT_POWER, delta=0.1)
+
+    def test_no_effect_when_weak(self):
+        b, hero, (foe,) = self.make('fire', [1])
+        foe.element = 'water'                                           # 불은 물에 약하다: 원소 효과 없음
+        self.assertIsNone(b.effect(hero, foe))
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertNotIn('scorch', r)
+        self.assertNotIn('scorch_due', r)
+        foe.element = 'grass'
+        self.assertEqual(b.effect(hero, foe), 'fire')
 
     def test_poison_kill_breaks_core(self):
         b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'poison', 'strength': 1.0}], [0])

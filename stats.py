@@ -16,10 +16,10 @@ ELEMENT_OF = {'red': 'fire', 'green': 'grass', 'blue': 'water',
 ELEMENT_NAMES = {'fire': '불', 'grass': '풀', 'water': '물', 'lightning': '번개', 'ice': '얼음', 'poison': '독',
                  'light': '빛', None: '없음'}
 BEATS = {   # 원소 → 이기는 원소들. 불 > 풀 > 물 > 불, 번개 > 얼음 > 독 > 번개, 조합 원소는 기본 원소 하나씩도 이긴다.
-            # 빛은 조합 원소 셋을 다 이기고 빛을 이기는 원소는 없다 (재료가 셋이고 절반만 나오는 만큼)
+            # 빛은 다른 원소를 모두 이기고 빛을 이기는 원소는 없다 (재료가 셋이고 절반만 나오는 만큼)
     'fire': {'grass'}, 'grass': {'water'}, 'water': {'fire'},
     'lightning': {'water', 'ice'}, 'ice': {'fire', 'poison'}, 'poison': {'grass', 'lightning'},
-    'light': {'lightning', 'ice', 'poison'},
+    'light': {'fire', 'grass', 'water', 'lightning', 'ice', 'poison'},
 }
 
 STANDARD = {   # 역할마다 100% 능력치 (체력, 공격력, 버프량) = 검정 잉크 100 을 썼을 때
@@ -32,7 +32,7 @@ BODY_SPEED = {'small': 2, 'medium': 0, 'large': -2}
 BODY_MUL = {'small': (0.85, 1.1), 'medium': (1.0, 1.0), 'large': (1.2, 0.92)}   # (체력, 공격력)
 ELEMENT_MIN_SHARE = 0.08      # 색이 칠한 픽셀의 이만큼은 넘어야 원소가 생긴다
 ELEMENT_FULL = 100            # 원소 색 잉크 이만큼 = 상성 세기 100% (검정처럼 잉크 1 = 1%, 100% 넘게도 오른다)
-LOSE_MUL_MIN = 0.5            # 지는 원소를 칠 때 배율은 이 밑으로는 안 내려간다
+LOSE_MUL = 0.5                # 약한 원소로 칠 때 배율 (세기와 상관없이)
 
 
 def power(hp, atk, buff=0):
@@ -63,13 +63,13 @@ def unit_stats(unit):
 
 def element_mul(attacker, defender):
     """상성 배율 (세기 s, 1 = 100%): 이기는 원소면 1.25 + 0.25s (100% 1.5, 200% 1.75 …),
-    지는 원소면 0.8 - 0.1s (100% 0.7, 200% 0.6 … LOSE_MUL_MIN 까지), 아니면 1. 칠할수록 크게 이기고 크게 진다."""
+    약한 원소면 LOSE_MUL (세기와 상관없이), 아니면 1. 칠할수록 크게 이긴다."""
     a, d = attacker.get('element'), defender.get('element')
     s = attacker.get('strength', 0.5)
     if a and d in BEATS.get(a, ()):
         return 1.25 + 0.25 * s
     if d and a in BEATS.get(d, ()):
-        return max(LOSE_MUL_MIN, 0.8 - 0.1 * s)
+        return LOSE_MUL
     return 1.0
 
 

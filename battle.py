@@ -106,6 +106,7 @@ GROW_RATE = 0.08      # 풀: 턴이 끝날 때마다 최대 체력의 이만큼 
 POISON_TURNS = 3      # 독: 이만큼 턴 동안
 POISON_RATE = 0.25    # 독: 턴이 끝날 때마다 (건 아군 공격력 x 이만큼) 피해
 BLIND_MISS = 0.5      # 빛: 눈부신 턴에 상대를 치는 행동이 빗나갈 확률
+LIGHT_POWER = 1.5     # 빛: 공격 피해 배율
 
 # 'basic' 은 공격(평타), 나머지는 스킬 행동에서 고른다. reach None = 쓰는 유닛의 사거리 ('near' 앞줄만 / 'far' 모든 칸)
 # self True = 자기에게 쓰는 스킬 (대상 없음, 수비 단계)
@@ -675,15 +676,19 @@ class Battle:
             return {'kind': 'attack', 'miss': True, 'cell': a['cell']}
         slot = t.slot
         r = self.hit(f, t, a['skill'])
-        if self.effect(f) == 'lightning':   # 징징: 옆 칸 적 하나에 한 번 더 (없으면 대상에게)
+        if self.effect(f, t) == 'lightning':   # 징징: 옆 칸 적 하나에 한 번 더 (없으면 대상에게)
             r['chain'] = self.chain(f, t, slot, a['skill'])
         f.boost = False
         return dict(r, kind='attack')
 
-    def effect(self, f):
+    def effect(self, f, t=None):
         """f 의 원소 효과 (아군만, 원소 세기 100% 일 때만): 'fire' / 'grass' / 'water' / 'lightning' / 'ice' / 'poison' / 'light'
-        / None."""
-        return f.element if f.side == 'ally' and f.strength >= EFFECT_STRENGTH else None
+        / None. t 를 주면 t 원소에 약할 때(t 가 f 를 이길 때)도 None."""
+        if f.side != 'ally' or f.strength < EFFECT_STRENGTH:
+            return None
+        if t is not None and f.element in stats.BEATS.get(t.element, ()):
+            return None
+        return f.element
 
     def chain(self, f, t, slot, skill):
         """번개 두 번째 징: t 가 서 있던 칸(slot) 옆의 적 하나, 없으면 t 에게 CHAIN_POWER 로. 칠 상대가 없으면 None."""
@@ -705,22 +710,22 @@ class Battle:
             old = f.hp
             f.hp = min(f.max_hp, f.hp + gain)
             r['drained'] = f.hp - old
-        if t.alive and self.effect(f) == 'fire':   # 불: 이어서 화상 피해 (화면은 잠깐 뒤에)
+        if t.alive and self.effect(f, t) == 'fire':   # 불: 이어서 화상 피해 (화면은 잠깐 뒤에)
             if self.defer_scorch:
                 r['scorch_due'] = True
             else:
                 r['scorch'] = self.burn_hp(f, t)
                 r['killed'] = not t.alive
-        if t.alive and not self.warded(t) and self.effect(f) == 'ice' and not t.frozen and self.rng.random() < FREEZE_CHANCE:
+        if t.alive and not self.warded(t) and self.effect(f, t) == 'ice' and not t.frozen and self.rng.random() < FREEZE_CHANCE:
             t.frozen = True
             r['statuses'].append('freeze')
-        if t.alive and not self.warded(t) and self.effect(f) == 'water':   # 물: 다음 턴 약화 + 느려짐
+        if t.alive and not self.warded(t) and self.effect(f, t) == 'water':   # 물: 다음 턴 약화 + 느려짐
             t.weak = t.slow = self.round + 1
             r['statuses'] += ['weak', 'slow']
-        if t.alive and not self.warded(t) and self.effect(f) == 'poison':   # 독: 몇 턴 동안 턴 끝마다
+        if t.alive and not self.warded(t) and self.effect(f, t) == 'poison':   # 독: 몇 턴 동안 턴 끝마다
             t.poison.append([POISON_TURNS, max(1, round(f.atk * POISON_RATE))])
             r['statuses'].append('poison')
-        if t.alive and not self.warded(t) and self.effect(f) == 'light':   # 빛: 다음 턴 눈부심
+        if t.alive and not self.warded(t) and self.effect(f, t) == 'light':   # 빛: 다음 턴 눈부심
             t.blind = self.round + 1
             r['statuses'].append('blind')
         r['sunk'] = self.sink(t) if t.stack is not None and not t.alive else []   # 탑 칸이 쓰러지면 위 칸들이 내려앉는다
@@ -805,6 +810,8 @@ class Battle:
     # ------------------------------------------------------------ 계산
     def damage(self, attacker, target, skill='basic', power=None):
         mul = _element_mul(attacker, target) * (SKILLS[skill]['power'] if power is None else power)
+        if self.effect(attacker, target) == 'light':   # 빛: 공격력 올림
+            mul *= LIGHT_POWER
         if attacker.boost:
             mul *= POWER_UP
         if attacker.weak == self.round:   # 맞은 다음 턴에만
