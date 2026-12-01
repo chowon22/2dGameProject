@@ -24,11 +24,12 @@ THEMES = ('doodle', 'dreamy', 'sketchbook', 'ink', 'pastel', 'restore', 'restore
 
 _values = dict(DEFAULTS)
 _night = False   # load() 때 정한 낮·밤 (화면 도중에 그림이 섞여 바뀌지 않게 한 번만 정한다)
+night_force = None   # 개발자 콘솔 night on/off: True·False 면 시각 대신 이 값 (None = 시각대로)
 
 
 def load(path=None):
     global _night
-    _night = is_night()
+    _night = is_night() if night_force is None else night_force
     path = path or PATH
     _values.clear()
     _values.update(DEFAULTS)
@@ -53,6 +54,13 @@ def save(path=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(_values, f, ensure_ascii=False, indent=2)
+
+
+def force_night(value):
+    """개발자 콘솔: 낮·밤을 True(밤)·False(낮)로 고정, None 이면 다시 시각대로."""
+    global night_force, _night
+    night_force = value
+    _night = is_night() if value is None else value
 
 
 def is_night(now=None):
