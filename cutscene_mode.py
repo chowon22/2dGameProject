@@ -344,7 +344,7 @@ class PlayCut(Cut):
 class NightCut(Cut):
     """4. 소년이 잠든 밤, 긴 외투의 남자가 몰래 다가와 잉크통을 가져간다."""
     lines = ('그러던 어느 밤, 소년이 잠든 사이…',
-             '긴 외투를 입은 남자가 몰래 잉크통을 가져가 버렸어요.')
+             '물감 묻은 외투의 남자가 몰래 잉크통을 가져가 버렸어요.')
     SLEEPER_X = 230
     MAN_SCALE = 0.8
     HAND = (100, 20)        # man.png 가운데에서 손까지 (tools/gen_cutscene.MAN_HAND)
