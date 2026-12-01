@@ -508,11 +508,14 @@ def draw_enemies():
     """출전 준비: 적 자리에 이 스테이지 몬스터들, 필드 아래에 전투력 비교."""
     es = stages.enemies(stage_id)
     bob = 2 * math.sin(t * 1.6)
+    for e in es:   # 보스 뒤에 선 적 (7-7 남자): 전투 화면과 같은 자리를 보스 미리보기 배율로, 보스보다 먼저
+        if e['behind']:
+            draw_behind(e, bob)
     for e in sorted((e for e in es if e['part']), key=lambda e: e['part']['z']):   # 부위 보스: 뒤 부위부터 한 몸으로
         img = image(*e['image'])
         k = BOSS_PREVIEW_SCALE * e['part'].get('scale', 1.0)   # 보스 크기 배율: 도화지 아래(땅) 기준
         img.draw(BOSS_PREVIEW[0], BOSS_PREVIEW[1] - img.h * BOSS_PREVIEW_SCALE / 2 + img.h * k / 2 + bob, img.w * k, img.h * k)
-    for e in sorted((e for e in es if not e['part']), key=lambda e: e['slot'] % 3):   # 먼 줄부터
+    for e in sorted((e for e in es if not e['part'] and not e['behind']), key=lambda e: e['slot'] % 3):   # 먼 줄부터
         x, y = enemy_pos(e['slot'])
         img = image(*e['image'])
         k = 0.42 * e['scale']
@@ -521,6 +524,17 @@ def draw_enemies():
     col = (70, 150, 100) if ours >= theirs else (200, 80, 90)   # 시작! 버튼 아래
     text.draw(f'우리 전투력  {ours}', 1130, 332, 24, col, 'c')
     text.draw(f'적 예상 전투력  {theirs}', 1130, 300, 24, INK, 'c')
+
+
+def draw_behind(e, bob):
+    """보스 뒤에 선 적: 전투 화면에서 보스 가운데(BOSS_AT)에서 떨어진 만큼을 미리보기 배율로 줄여 같은 자리에."""
+    import battle_mode   # 준비 화면 ↔ 전투 화면이 서로 부르므로 여기서
+    bx, by = battle_mode.BOSS_AT
+    x = BOSS_PREVIEW[0] + (e['at'][0] - bx) * BOSS_PREVIEW_SCALE
+    y = BOSS_PREVIEW[1] + (e['at'][1] - by) * BOSS_PREVIEW_SCALE
+    img = image(*e['image'])
+    k = battle_mode.MONSTER_SCALE * e['scale'] * BOSS_PREVIEW_SCALE
+    img.draw(x, y + img.h * k / 2 + bob, img.w * k, img.h * k)
 
 
 def draw_cost(cost, cx, y):
