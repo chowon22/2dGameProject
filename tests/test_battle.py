@@ -741,6 +741,37 @@ class ElementEffectTest(unittest.TestCase):
         self.assertEqual(b.end_poisons, [])
         self.assertNotIn('poison', foe.statuses(b.round))
 
+    def test_light_blinds_next_round(self):
+        b, hero, (foe,) = self.make('light', [1])
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertIn('blind', r['statuses'])
+        self.assertEqual(foe.blind, b.round + 1)                        # 다음 턴에 헛친다
+        b.end_round()
+        self.assertIn('blind', foe.statuses(b.round))
+        hero.hp = 1000
+        misses = 0
+        for _ in range(400):                                            # 반쯤 헛친다
+            a, why = b.prepare(b.action(foe, 'attack', hero))
+            if a is None:
+                self.assertEqual(why, battle.STATUS_NAMES['blind'])
+                misses += 1
+        self.assertTrue(120 < misses < 280)
+        foe.charging = 'eruption'                                       # 모으던 힘도 흩어진다
+        while b.prepare(b.action(foe, 'attack', hero))[0] is not None:
+            foe.charging = 'eruption'
+        self.assertIsNone(foe.charging)
+        a, why = b.prepare(b.action(foe, 'defend'))                     # 치는 행동이 아니면 그대로
+        self.assertIsNotNone(a)
+        b.end_round()
+        self.assertNotIn('blind', foe.statuses(b.round))                # 한 턴만
+        self.assertIsNotNone(b.prepare(b.action(foe, 'attack', hero))[0])
+
+    def test_light_needs_full_strength(self):
+        b, hero, (foe,) = self.make('light', [1])
+        hero.strength = 0.9
+        r = b.execute(b.action(hero, 'attack', foe))
+        self.assertNotIn('blind', r['statuses'])
+
     def test_poison_kill_breaks_core(self):
         b, p = BossTest.make(self, [{'hp': 100, 'atk': 20, 'role': 'ranged', 'element': 'poison', 'strength': 1.0}], [0])
         core = p['chief_core']

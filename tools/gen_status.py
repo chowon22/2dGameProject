@@ -10,6 +10,7 @@
 - soak_0..3.png: 물(약화·느려짐). 머리 위 비구름에서 떨어지는 물방울 + 물웅덩이. splash_0..3.png 맞는 순간 물보라
 - bolt_0..2.png: 번개. 하늘에서 꽂히는 번개 (120x380, 아래 끝이 꽂히는 자리). arc_0..2.png 옆 적에게 이어지는 전기 (가로)
 - grow_0..5.png: 풀 회복. 발밑 새싹이 돋고 잎이 빙글 올라온다 (한 번 재생)
+- flash.png: 빛(눈부심). 눈앞에서 번쩍 퍼지는 빛살과 반짝이 (걸리는 순간, 눈부셔 헛칠 때)
 
 실행:  python tools/gen_status.py
 """
@@ -409,6 +410,33 @@ def grow(frame):
         a = i * 1.3 + u * 3
         bg.sparkle_stroke(sh, CX + math.cos(a) * 44, FOOT - 40 - ((u * 120 + i * 30) % 140), 5, PASTEL['mint'], 230, 2.0)
     save(sh.result(), f'grow_{frame}.png')
+
+
+# ---------------------------------------------------------------- 빛 (눈부심): 번쩍 퍼지는 빛살
+LIGHT_GOLD = (247, 214, 120)
+
+
+def flash():
+    w = h = 200
+    sh = Sheet(w, h, seed=7900)
+    sh.line = PLUM
+    cx, cy = w / 2, h / 2
+    sh.wash(cx, cy, 70, 70, (255, 246, 214), alpha=150, layers=3, blur=10)   # 퍼지는 빛무리
+    for i in range(12):   # 빛살: 긴 것·짧은 것 번갈아
+        a = i / 12 * 2 * math.pi + 0.13
+        r0, r1, wd = 22, 92 - (i % 2) * 30, 12 - (i % 2) * 4
+        side = a + math.pi / 2
+        mid = (cx + math.cos(a) * (r0 + 8), cy + math.sin(a) * (r0 + 8))
+        pts = [(mid[0] + math.cos(side) * wd / 2, mid[1] + math.sin(side) * wd / 2),
+               (cx + math.cos(a) * r1, cy + math.sin(a) * r1),
+               (mid[0] - math.cos(side) * wd / 2, mid[1] - math.sin(side) * wd / 2)]
+        cut.filled(sh, pts, LIGHT_GOLD, 225, (255, 255, 255), 7901 + i, width=2.0)
+    sh.wash(cx, cy, 28, 28, (255, 252, 236), alpha=235, layers=3, blur=3)   # 가운데 하얗게
+    for i in range(8):
+        a = i / 8 * 2 * math.pi + 0.4
+        d = 64 if i % 2 else 48
+        bg.sparkle_stroke(sh, cx + math.cos(a) * d, cy + math.sin(a) * d, 7 - (i % 2) * 2, (255, 255, 255), 235, 2.0)
+    save(sh.result(), 'flash.png')
 
 
 def main():

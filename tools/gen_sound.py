@@ -379,6 +379,12 @@ def sfx_all(only=None):
     leaf = filt(noise(0.35, sr), sr, 2500, 8000) * np.sin(np.pi * t(0.35) / 0.35) ** 2 * 0.12
     S['grow'] = reverb(mix(leaf, marimba(midi('G5'), 0.4, sr, 0.5),
                            np.concatenate([np.zeros(int(0.1 * sr)), marimba(midi('D6'), 0.5, sr, 0.45)])), sr, 0.8, 0.25)
+    # 눈부심 (빛): 반짝이가 사르르 일어나는 '샤아' + 오르골 세 음이 위로 흩어진다 (종 없이 부드럽게)
+    reseed('blind')
+    bt_ = t(0.6)
+    shimmer = filt(noise(0.6, sr), sr, 6000, 14000) * np.sin(np.pi * np.minimum(1, bt_ / 0.6)) ** 1.5         * (0.7 + 0.3 * np.sin(2 * np.pi * 23 * bt_)) * 0.3
+    S['blind'] = reverb(mix(shimmer, *[np.concatenate([np.zeros(int(i * 0.07 * sr)), music_box(midi(n), 0.5, sr, 0.4)])
+                                       for i, n in enumerate(('E6', 'G#6', 'B6'))]), sr, 0.9, 0.3)
     # 느려짐: 테이프가 늘어지듯 음이 축 처진다
     st_ = t(0.45)
     S['slow'] = np.sin(2 * np.pi * np.cumsum(np.interp(st_, [0, 0.45], [520, 180]) * (1 + 0.04 * np.sin(2 * np.pi * 7 * st_))) / sr) \
@@ -447,7 +453,7 @@ LEVEL = {   # 효과음마다 가장 큰 소리 (0 ~ 1)
     'swing': 0.42, 'hit': 0.68, 'crit': 0.78, 'shoot': 0.5, 'miss': 0.38, 'guard': 0.5, 'taunt': 0.5,
     'support': 0.55, 'move': 0.35, 'charge': 0.6, 'blast': 0.9, 'burn': 0.5, 'bind': 0.5, 'weak': 0.48,
     'stir_0': 0.5, 'stir_1': 0.5, 'stir_2': 0.5,
-    'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'zap': 0.5, 'freeze': 0.5, 'thaw': 0.45, 'poison': 0.5, 'grow': 0.45, 'slow': 0.42, 'soak': 0.5, 'win': 0.8, 'lose': 0.7,
+    'ink': 0.5, 'break': 0.72, 'sink': 0.72, 'reveal': 0.65, 'splash': 0.48, 'zap': 0.5, 'freeze': 0.5, 'thaw': 0.45, 'poison': 0.5, 'grow': 0.45, 'slow': 0.42, 'soak': 0.5, 'blind': 0.42, 'win': 0.8, 'lose': 0.7,
 }
 
 

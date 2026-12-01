@@ -77,7 +77,7 @@ SHARE_TIME = 0.7                           # 생명 나눔 연출 시간
 CHARGE_TIME = 0.8                          # 힘 모으기 연출 시간
 WARN = (226, 120, 40)                      # 힘 모으기 예고 글씨 색
 STATUS_COLORS = {'bind': (80, 150, 80), 'burn': (214, 96, 60), 'weak': (110, 120, 200), 'freeze': (70, 160, 215),
-                 'slow': (90, 130, 190), 'poison': (170, 70, 160)}
+                 'slow': (90, 130, 190), 'poison': (170, 70, 160), 'blind': (214, 168, 40)}
 GROW_COLOR = (70, 150, 100)                # 풀 회복 글씨
 POISON_TINT = (225, 175, 235)              # 독 오른 몸: 보랏빛
 TEMPO = 0.75                               # 기본 빠르기 (속도 x1 = 예전 빠르기의 이만큼). 속도 버튼 배율을 곱한다
@@ -96,7 +96,8 @@ POISON_FRAMES, POISON_FPS = 6, 7           # 독 거품 (보글보글 올라온�
 SOAK_FRAMES, SOAK_FPS = 4, 6               # 물 (약화·느려짐): 비구름 물방울
 ICE_ALPHA = 0.85                           # 몸을 가둔 얼음 (몸이 비쳐 보인다)
 # 원소 효과가 터지는 순간 연출 (fx): 이름 → 길이(초, 전투 시간)
-FX_TIME = {'bolt': 0.32, 'arc': 0.32, 'splash': 0.4, 'frost': 0.45, 'shatter': 0.5, 'poison': 0.45, 'grow': 0.9}
+FX_TIME = {'bolt': 0.32, 'arc': 0.32, 'splash': 0.4, 'frost': 0.45, 'shatter': 0.5, 'poison': 0.45, 'grow': 0.9,
+           'flash': 0.5}
 BOLT_FRAMES = 3
 GROW_FRAMES = 6
 SHARDS = 7                                 # 얼음 깰 때 흩어지는 조각 수
@@ -607,7 +608,12 @@ def next_action():
         if why:
             v = view_of(planned['actor'])
             frozen = why == battle.STATUS_NAMES['freeze']   # 못 깨서 이번 행동을 못 한다
-            popups.append([why, v['x'], v['y'] + 140, 1.0, STATUS_COLORS['freeze'] if frozen else SOFT])
+            blind = why == battle.STATUS_NAMES['blind']     # 눈부셔서 헛친다
+            col = STATUS_COLORS['freeze'] if frozen else STATUS_COLORS['blind'] if blind else SOFT
+            popups.append([f'{why} | 빗나감' if blind else why, v['x'], v['y'] + 140, 1.0, col])
+            if blind:
+                add_fx('flash', planned['actor'])
+                sound.sfx('miss')
             if frozen:
                 v['shake'] = HIT_FLASH
                 add_fx('frost', planned['actor'])
@@ -771,7 +777,7 @@ def show_hit(a, r, chain=False):
     for s in sts:
         if s in ('weak', 'slow') and 'weak' in sts and 'slow' in sts:
             continue                      # 물 (약화 + 느려짐 같이): 아래 물 소리 하나로
-        sound.sfx(s)                      # 'bind' / 'burn' / 'weak' / 'freeze' / 'slow' / 'poison'
+        sound.sfx(s)                      # 'bind' / 'burn' / 'weak' / 'freeze' / 'slow' / 'poison' / 'blind'
     if 'weak' in sts and 'slow' in sts:
         sound.sfx('soak')                 # 물을 뒤집어쓰는 촤 + 똑똑
     if 'weak' in sts or 'slow' in sts:
@@ -780,6 +786,8 @@ def show_hit(a, r, chain=False):
         add_fx('frost', r['target'])      # 얼음 가시가 터지며 몸이 얼음에 갇힌다
     if 'poison' in sts:
         add_fx('poison', r['target'])     # 보라 거품이 확 튄다
+    if 'blind' in sts:
+        add_fx('flash', r['target'])      # 눈앞에서 빛이 번쩍 퍼진다
     for i, s in enumerate(shown):         # 여럿이면 위로 쌓는다 (물: 약화 + 느려짐)
         popups.append([battle.STATUS_NAMES[s], tv['x'], tv['y'] + 200 + 30 * i, 1.2, STATUS_COLORS[s]])
     blocked = r['target'].defending or battle_state.taunting(r['target'])
@@ -827,7 +835,7 @@ def add_fx(kind, f, to=None):
 
 
 def draw_fx():
-    """원소 효과 순간 연출 (fx): 번개·전기·물보라·얼음 가시·얼음 조각·독 거품·새싹."""
+    """원소 효과 순간 연출 (fx): 번개·전기·물보라·얼음 가시·얼음 조각·독 거품·새싹·빛 번쩍(눈부심)."""
     for e in fx:
         k = min(1.0, e['t'] / FX_TIME[e['kind']])
         x, y, h = e['x'], e['y'], e['h']
@@ -852,11 +860,11 @@ def draw_fx():
             img.opacify(1 - k * 0.6)
             img.draw(x, y + img.h / 2 - 22)
             img.opacify(1)
-        elif kind in ('frost', 'poison'):   # 몸 가운데에서 톡 커지며 터지고 옅어진다
-            img = image('status', 'frost.png' if kind == 'frost' else 'poison_burst.png')
+        elif kind in ('frost', 'poison', 'flash'):   # 몸 가운데에서 톡 커지며 터지고 옅어진다
+            img = image('status', {'frost': 'frost.png', 'poison': 'poison_burst.png', 'flash': 'flash.png'}[kind])
             s = (0.5 + 0.7 * (1 - (1 - k) ** 3)) * h / 170
             img.opacify(1 - k ** 2)
-            img.composite_draw(k * 0.4 if kind == 'frost' else 0, '', x, mid, img.w * s, img.h * s)
+            img.composite_draw({'frost': k * 0.4, 'flash': -k * 0.6}.get(kind, 0), '', x, mid, img.w * s, img.h * s)
             img.opacify(1)
         elif kind == 'shatter':   # 얼음 조각이 사방으로 튀었다가 떨어진다
             img = image('status', 'shard.png')

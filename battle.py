@@ -58,6 +58,8 @@
 - 풀: 턴이 끝날 때마다 자기 체력을 최대 체력 x GROW_RATE 만큼 채운다
 - 물: 맞은 적은 다음 턴 약화(주는 피해 x WEAK_MUL) + 느려짐(같은 단계에서 맨 뒤에 움직인다)
 - 독: 맞은 적은 POISON_TURNS 턴 동안 턴이 끝날 때마다 독 피해(공격력 x POISON_RATE). 다시 맞으면 겹쳐 걸린다
+- 빛: 맞은 적은 다음 턴 눈부심. 그 턴에 상대를 치는 행동(공격·스킬·범위, 모아 둔 한 방도)이 BLIND_MISS 확률로 빗나간다
+  (빗나가면 그 행동은 통째로 날아가고, 모으던 힘도 흩어진다)
 - 화상·독으로 턴 끝에 쓰러진 탑 칸·핵도 칠 때처럼 내려앉고 무너진다 (end_fallen / end_sunk)
 """
 import math
@@ -90,6 +92,7 @@ EFFECT_STRENGTH = 1.0  # 원소 효과는 원소 세기가 이만큼(100%)은 �
 GROW_RATE = 0.08      # 풀: 턴이 끝날 때마다 최대 체력의 이만큼 회복
 POISON_TURNS = 3      # 독: 이만큼 턴 동안
 POISON_RATE = 0.25    # 독: 턴이 끝날 때마다 (건 아군 공격력 x 이만큼) 피해
+BLIND_MISS = 0.5      # 빛: 눈부신 턴에 상대를 치는 행동이 빗나갈 확률
 
 # 'basic' 은 공격(평타), 나머지는 스킬 행동에서 고른다. reach None = 쓰는 유닛의 사거리 ('near' 앞줄만 / 'far' 모든 칸)
 # self True = 자기에게 쓰는 스킬 (대상 없음, 수비 단계)
@@ -162,7 +165,8 @@ SKILLS = {
     'paint_rain': {'name': '물감 비', 'power': 0.5, 'reach': 'far', 'area': 'all', 'poison': 2},
     'ink_flood': {'name': '검정 잉크 범람', 'power': 1.5, 'reach': 'far', 'area': 'all', 'charge': True, 'weak': True},
 }
-STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화', 'freeze': '얼림', 'slow': '느려짐', 'poison': '독'}
+STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화', 'freeze': '얼림', 'slow': '느려짐', 'poison': '독',
+                'blind': '눈부심'}
 ROLE_SKILLS = {'tank': ['taunt'], 'melee': ['drain'], 'support': ['share']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
 
@@ -207,6 +211,7 @@ class Fighter:
         self.weak = 0                                  # 이 턴까지 약화 (주는 피해 x WEAK_MUL)
         self.slow = 0                                  # 이 턴에 느려짐 (같은 단계에서 맨 뒤에)
         self.poison = []                               # 독: [[남은 턴, 피해], ...]
+        self.blind = 0                                 # 이 턴에 눈부심 (상대를 치는 행동이 BLIND_MISS 로 빗나간다)
         self.boss = st.get('boss')                     # 부위 보스 이름 (같은 보스의 부위끼리 같다)
         self.core = st.get('core', False)
         self.guard = st.get('guard', False)            # 핵을 감싸는 부위 (팔)
@@ -246,6 +251,8 @@ class Fighter:
             out.append('slow')
         if self.poison:
             out.append('poison')
+        if self.blind >= rnd:
+            out.append('blind')
         return out
 
 
@@ -559,6 +566,10 @@ class Battle:
             f.frozen = False
             a = dict(a, thawed=True)
         kind = a['kind']
+        if (f.blind == self.round and kind in ('attack', 'skill') and not self.self_skill(a['skill'])
+                and self.rng.random() < BLIND_MISS):   # 눈부셔서 헛친다 (모으던 힘도 흩어진다)
+            f.charging = None
+            return None, STATUS_NAMES['blind']
         if kind == 'move':
             if self.at(f.side, a['target']) is not None:
                 return None, '이동 불가'
@@ -616,7 +627,8 @@ class Battle:
         return dict(r, kind='attack')
 
     def effect(self, f):
-        """f 의 원소 효과 (아군만, 원소 세기 100% 일 때만): 'fire' / 'grass' / 'water' / 'lightning' / 'ice' / 'poison' / None."""
+        """f 의 원소 효과 (아군만, 원소 세기 100% 일 때만): 'fire' / 'grass' / 'water' / 'lightning' / 'ice' / 'poison' / 'light'
+        / None."""
         return f.element if f.side == 'ally' and f.strength >= EFFECT_STRENGTH else None
 
     def chain(self, f, t, slot, skill):
@@ -627,7 +639,7 @@ class Battle:
 
     def hit(self, f, t, skill, power=None):
         """f 가 t 를 친다. {'target', 'dmg', 'mul', 'killed', 'bound', 'statuses', 'fallen', 'sunk', 'scorch'}.
-        statuses: 새로 건 상태 이상 ('bind' / 'burn' / 'weak' / 'freeze' / 'slow' / 'poison'). scorch: 불 원소가 이어 준 화상 피해
+        statuses: 새로 건 상태 이상 ('bind' / 'burn' / 'weak' / 'freeze' / 'slow' / 'poison' / 'blind'). scorch: 불 원소가 이어 준 화상 피해
         (defer_scorch 면 대신 scorch_due: True, 나중에 scorch(f, t) 로). power: 스킬 배율 대신 (번개 두 번째 징)."""
         dmg = self.damage(f, t, skill, power)
         before = t.hp
@@ -654,6 +666,9 @@ class Battle:
         if t.alive and self.effect(f) == 'poison':   # 독: 몇 턴 동안 턴 끝마다
             t.poison.append([POISON_TURNS, max(1, round(f.atk * POISON_RATE))])
             r['statuses'].append('poison')
+        if t.alive and self.effect(f) == 'light':   # 빛: 다음 턴 눈부심
+            t.blind = self.round + 1
+            r['statuses'].append('blind')
         r['sunk'] = self.sink(t) if t.stack is not None and not t.alive else []   # 탑 칸이 쓰러지면 위 칸들이 내려앉는다
         sk = SKILLS[skill]
         if t.alive:

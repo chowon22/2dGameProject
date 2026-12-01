@@ -1,7 +1,7 @@
 """원소 마크 생성 → image/common/elem_<원소>.png (전투 체력바 옆에 붙는 작은 원소 그림)
 
 역할 마크(tools/gen_marks.py)와 같은 손그림: 보랏빛 펜 선(살짝 떨림) + 수채 물감. 물감은 그 원소 잉크 색 (painter.RGB).
-불 = 불꽃, 풀 = 잎, 물 = 물방울, 번개 = 번개 줄기, 얼음 = 눈 결정, 독 = 독 거품.
+불 = 불꽃, 풀 = 잎, 물 = 물방울, 번개 = 번개 줄기, 얼음 = 눈 결정, 독 = 독 거품, 빛 = 빛살 둥근 해.
 
 실행: python tools/gen_element_marks.py
 """
@@ -17,7 +17,7 @@ import painter  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'image', 'common')
-INK = {'fire': 'red', 'grass': 'green', 'water': 'blue', 'lightning': 'yellow', 'ice': 'cyan', 'poison': 'magenta'}
+INK = {'fire': 'red', 'grass': 'green', 'water': 'blue', 'lightning': 'yellow', 'ice': 'cyan', 'poison': 'magenta', 'light': 'white'}
 
 
 def tint(element, k=0.18):
@@ -88,7 +88,22 @@ def poison(sh):
     sh.stroke([(20, 33), (22, 29), (26, 27)], 2.4, color=(255, 255, 255), amp=0.2)   # 반짝
 
 
-DRAW = {'fire': fire, 'grass': grass, 'water': water, 'lightning': lightning, 'ice': ice, 'poison': poison}
+def light(sh):
+    # 둥근 해 + 둘레 여덟 개 짧고 통통한 빛살. 하양 잉크가 종이에 묻히지 않게 빛살은 금빛
+    gold = (247, 212, 110)
+    for i in range(8):
+        a = math.radians(45 * i)
+        side = a + math.pi / 2
+        r0, r1, wd = 17, 28 if i % 2 == 0 else 25, 7.5
+        pts = [(32 + math.cos(a) * r0 + math.cos(side) * wd, 32 + math.sin(a) * r0 + math.sin(side) * wd),
+               (32 + math.cos(a) * r1, 32 + math.sin(a) * r1),
+               (32 + math.cos(a) * r0 - math.cos(side) * wd, 32 + math.sin(a) * r0 - math.sin(side) * wd)]
+        shape(sh, pts, gold, alpha=240)
+    shape(sh, circle(32, 32, 15), painter.RGB['white'], alpha=250)
+    sh.stroke([(24, 31), (25, 26), (29, 23)], 2.4, color=(255, 255, 255), amp=0.2)   # 반짝
+
+
+DRAW = {'fire': fire, 'grass': grass, 'water': water, 'lightning': lightning, 'ice': ice, 'poison': poison, 'light': light}
 
 
 def mark(element, seed):
