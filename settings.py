@@ -1,12 +1,14 @@
-"""게임 설정 값. data/settings.json 에 저장하고 불러온다 (PRD 9.2 #11: 데이터는 JSON으로 분리).
+"""게임 설정 값. data/settings.toml 에 저장하고 불러온다 (PRD 9.2 #11: 데이터는 TOML로 분리).
 
 pico2d 와 무관한 순수 로직이라 따로 테스트할 수 있다.
 """
-import json
+import tomllib
 import os
 import time
 
-PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'settings.json')
+import toml_io
+
+PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'settings.toml')
 
 DEFAULTS = {
     'bgm_volume': 0.7,   # 배경음 0~1 (사운드가 들어가면 사용)
@@ -34,9 +36,8 @@ def load(path=None):
     _values.clear()
     _values.update(DEFAULTS)
     try:
-        with open(path, encoding='utf-8') as f:
-            saved = json.load(f)
-    except (OSError, ValueError):
+        saved = toml_io.load(path)
+    except (OSError, tomllib.TOMLDecodeError):
         return
     for key, default in DEFAULTS.items():
         if key in saved and type(saved[key]) is type(default):
@@ -52,8 +53,7 @@ def load(path=None):
 def save(path=None):
     path = path or PATH
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(_values, f, ensure_ascii=False, indent=2)
+    toml_io.save(path, toml_io.pairs(_values))
 
 
 def force_night(value):

@@ -2,7 +2,7 @@
 부위마다 보스마다 같은 크기 도화지에 제자리에 한 장씩 (부위마다 따로 흐려지고 사라진다), 빛 테두리 *_glow.png 도.
 모두 왼쪽(아군 쪽)을 보고, 그림체는 그 에피 잡몹(tools/gen_monsters.py)과 맞춘다.
 
-META: 부위 그림 이름 → data/monsters.json part (도화지 PIL 좌표). 그림과 함께 고친다.
+META: 부위 그림 이름 → data/monsters.toml part (도화지 PIL 좌표). 그림과 함께 고친다.
   z 그리는 순서(작을수록 뒤) / pivot 휘두르는 축 / point 체력바 자리 / hit 화살 겨눌 곳 / center 탑 칸 가운데
 
 에피마다 중간보스(N-4)와 최종보스(N-7)는 생김새도 짜임도 다르다:
@@ -1344,9 +1344,7 @@ def place_bars(names, scale=1.0):
     """부위마다 체력바 자리(point)를 그림에서 정한다: 부위 그림 가운데 위로, 다른 부위 체력바와 겹치면 더 위로,
     위에 자리가 없으면 부위 아래로. 탑 칸(center)은 손으로 정한 옆자리 그대로."""
     from PIL import Image, ImageChops
-    import json
-    with open(os.path.join(cut.ROOT, 'data', 'monsters.json'), encoding='utf-8') as f:
-        cores = {k: m.get('core', False) for k, m in json.load(f).items()}
+    cores = {k: m.get('core', False) for k, m in load_monsters().items()}
     boxes = []
     todo = []
     # 체력바·글씨 크기는 화면에서 그대로라 도화지 좌표로는 배율만큼 나눈다
@@ -1391,20 +1389,31 @@ def overlap(cx, by, other, left, right, up, down):
     return cx - left < ox + right and ox - left < cx + right and by - up < oy + down and oy - up < by + down
 
 
+def load_monsters():
+    sys.path.insert(0, cut.ROOT)
+    import toml_io
+    return toml_io.load(os.path.join(cut.ROOT, 'data', 'monsters.toml'))
+
+
 def sync_points():
-    """data/monsters.json 의 부위 part(z·center·pivot·point·hit) 를 META 와 맞춘다 (part 만 바꾼다)."""
-    import json
+    """data/monsters.toml 의 부위 part(z·center·pivot·point·hit) 를 META 와 맞춘다 (part 줄만 바꾼다)."""
     import re
-    path = os.path.join(cut.ROOT, 'data', 'monsters.json')
+    sys.path.insert(0, cut.ROOT)
+    import toml_io
+    path = os.path.join(cut.ROOT, 'data', 'monsters.toml')
     text = open(path, encoding='utf-8').read()
     for n, m in META.items():
         part_ = {k: ([round(v) for v in m[k]] if isinstance(m[k], list) else m[k])
                  for k in ('z', 'center', 'pivot', 'point', 'hit', 'scale') if k in m}
-        pat = re.compile(r'("%s": \{.*?"part": )\{[^}]*\}' % re.escape(n), re.S)
-        text, k = pat.subn(lambda mo: mo.group(1) + json.dumps(part_, separators=(', ', ': ')), text, count=1)
+        line = 'part = ' + toml_io.value(part_)
+        head = r'^\[%s\]\n(?:(?!\[).*\n)*?' % re.escape(n)   # [이름] 표 안에서만 찾는다
+        text, k = re.subn('(' + head + ')part = .*$', lambda mo: mo.group(1) + line, text, count=1, flags=re.M)
+        if not k:   # part 줄이 아직 없으면 표 끝에 붙인다
+            body = r'^\[%s\]\n(?:(?!\[).+\n)*' % re.escape(n)
+            text, k = re.subn('(' + body + ')', lambda mo: mo.group(1) + line + '\n', text, count=1, flags=re.M)
         if not k:
-            print('no json entry', n)
-    open(path, 'w', encoding='utf-8').write(text)
+            print('no toml entry', n)
+    toml_io.save(path, text)
 
 
 def main():
