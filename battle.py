@@ -22,6 +22,10 @@
   · 원딜 흩뿌리기(스킬, 범위): 닿는 적 모두에게 평타의 SCATTER_POWER. SCATTER_COOLDOWN 턴에 한 번
   · 원딜 조준 사격(스킬, 모으기): 고른 턴은 대상 없이 힘을 모으고(수비 단계), 다음 턴 스킬로 적 하나를 골라
     평타의 AIM_POWER. 모은 뒤 다른 행동을 하거나 눈부심으로 헛치면 힘이 흩어진다
+  · 서포터 씻어내기(스킬, 아군에게): CLEANSE_CHANCE 로 그 아군의 상태 이상을 모두 풀고, 풀었든 못 풀었든
+    쓴 턴부터 WARD_TURNS 턴 동안 상태 이상을 받지 않는다 (피해는 그대로). CLEANSE_COOLDOWN 턴에 한 번
+  · 서포터 자리 바꾸기(스킬, 아군 둘): 아무 아군 둘의 칸을 이동 단계에 맞바꾼다. 적은 칸을 노리므로
+    맞바꾸면 그 칸에 들어간 아군이 대신 맞는다
   · 넘기기: 아무것도 안 함
 - 해내기 (queue 순서대로 prepare → execute): 이동 → 수비·지원 → 공격. 같은 단계 안에서는 스피드가 빠른 순
   (아군·적 섞어서. 같으면 아군 먼저, 그다음 칸 순). 먼저 쓰러진 유닛은 행동하지 못한다.
@@ -90,6 +94,9 @@ SHARE_COOLDOWN = 3    # 쓴 턴부터 이만큼 턴이 지나야 다시 (3턴에
 SCATTER_POWER = 0.5   # 원딜 흩뿌리기: 닿는 적 모두에게 평타의 이만큼
 SCATTER_COOLDOWN = 2  # 흩뿌리기: 2턴에 한 번
 AIM_POWER = 2.5       # 원딜 조준 사격: 한 턴 모으고 다음 턴 평타의 이만큼
+CLEANSE_CHANCE = 0.6  # 서포터 씻어내기: 이 확률로 걸린 상태 이상을 모두 푼다
+WARD_TURNS = 2        # 씻어내기: (풀었든 못 풀었든) 쓴 턴부터 이만큼 턴 동안 상태 이상을 받지 않는다
+CLEANSE_COOLDOWN = 3  # 씻어내기: 3턴에 한 번
 BURN_RATE = 0.35      # 화상: 턴이 끝날 때마다 (건 상대 공격력 x 이만큼) 피해. 불 원소 공격의 바로 잇는 화상 피해도
 CHAIN_POWER = 0.5     # 번개: 두 번째 징의 피해 배율 (첫 번째는 원래대로)
 FREEZE_CHANCE = 0.4   # 얼음: 맞히면 얼릴 확률
@@ -113,6 +120,9 @@ SKILLS = {
     'share': {'name': '생명 나눔', 'self': True, 'cooldown': SHARE_COOLDOWN},
     'scatter': {'name': '흩뿌리기', 'power': SCATTER_POWER, 'reach': None, 'area': 'all', 'cooldown': SCATTER_COOLDOWN},
     'aim': {'name': '조준 사격', 'power': AIM_POWER, 'reach': None, 'charge': True},
+    # ally True = 아군에게 쓰는 스킬 (대상이 아군). pair True = 아군 둘을 고른다
+    'cleanse': {'name': '씻어내기', 'ally': True, 'cooldown': CLEANSE_COOLDOWN},
+    'swap': {'name': '자리 바꾸기', 'ally': True, 'pair': True},
     'flame': {'name': '불꽃 휘두르기', 'power': 1.0, 'reach': None, 'burn': 2},
     'flame_wave': {'name': '불길 휩쓸기', 'power': 0.7, 'reach': None, 'area': 'front', 'burn': 1},
     'vine': {'name': '덩굴 묶기', 'power': 0.8, 'reach': None, 'bind': True},
@@ -175,7 +185,7 @@ SKILLS = {
 }
 STATUS_NAMES = {'bind': '묶임', 'burn': '화상', 'weak': '약화', 'freeze': '얼림', 'slow': '느려짐', 'poison': '독',
                 'blind': '눈부심'}
-ROLE_SKILLS = {'tank': ['taunt'], 'melee': ['drain'], 'support': ['share'],
+ROLE_SKILLS = {'tank': ['taunt'], 'melee': ['drain'], 'support': ['share', 'cleanse', 'swap'],
                'ranged': ['scatter', 'aim']}   # 역할마다 쓸 수 있는 스킬 (평타는 빼고)
 
 
@@ -229,6 +239,7 @@ class Fighter:
         self.bound = 0                                 # 이 턴까지 묶여서 아무 행동도 못 한다
         self.frozen = False                            # 얼림: 깰 때까지 (제 차례마다 THAW_CHANCE)
         self.ready = {}                                # cooldown 스킬 → 다시 쓸 수 있는 턴
+        self.ward = 0                                  # 이 턴까지 상태 이상을 받지 않는다 (씻어내기)
         self.dist = st.get('dist')                     # 부위 보스: 처음 거리 (0 이면 근거리로 닿는다)
         if self.dist is None and self.boss:
             self.dist = 0 if slot in FRONT else 1
@@ -367,12 +378,17 @@ class Battle:
     def self_skill(self, skill):
         return SKILLS[skill].get('self', False)
 
+    def ally_skill(self, skill):
+        return SKILLS[skill].get('ally', False)
+
     def usable(self, f, skill):
         """스킬을 지금 쓸 수 있는지 (자기 스킬은 언제나, 공격 스킬은 닿는 적이 있으면)."""
         if self.cooldown(f, skill):
             return False
         if skill == 'share':   # 깎을 체력이 있어야
             return self.share_cost(f) > 0
+        if self.ally_skill(skill):   # 자리 바꾸기는 아군이 둘은 있어야
+            return len(self.alive(f.side)) >= (2 if SKILLS[skill].get('pair') else 1)
         return self.self_skill(skill) or bool(self.targets(f, skill))
 
     def charge_start(self, f, skill):
@@ -445,7 +461,7 @@ class Battle:
         out.append('wait')
         return out
 
-    def valid(self, f, kind, target=None, skill='basic'):
+    def valid(self, f, kind, target=None, skill='basic', other=None):
         if kind not in self.kinds(f):
             return False
         if kind == 'move':
@@ -455,6 +471,11 @@ class Battle:
         if kind == 'skill':
             if skill not in f.skills or not self.usable(f, skill):
                 return False
+            if self.ally_skill(skill):   # 아군에게 (자리 바꾸기는 서로 다른 아군 둘)
+                mates = self.alive(f.side)
+                if target not in mates:
+                    return False
+                return (other in mates and other is not target) if SKILLS[skill].get('pair') else other is None
             if self.self_skill(skill) or self.charge_start(f, skill) or self.area(skill):
                 return target is None
             return self.can_hit(f, target, skill)
@@ -463,13 +484,15 @@ class Battle:
                     and self.afford(self.support_cost(f, target)))
         return True
 
-    def plan(self, f, kind, target=None, skill='basic'):
-        """행동을 고른다. 고를 수 없는 행동이면 False."""
-        if not self.valid(f, kind, target, skill):
+    def plan(self, f, kind, target=None, skill='basic', other=None):
+        """행동을 고른다. 고를 수 없는 행동이면 False. other: 자리 바꾸기의 두 번째 아군."""
+        if not self.valid(f, kind, target, skill, other):
             return False
         if kind == 'skill' and self.charge_start(f, skill):   # 조준 사격: 이번 턴은 모으고 다음 턴에 쏜다
             kind = 'charge'
         self.plans[f] = self.action(f, kind, target, skill)
+        if other is not None:
+            self.plans[f]['other'] = other
         if f in self.planned:   # 다시 골랐으면 맨 뒤로 (되돌리기 순서)
             self.planned.remove(f)
         self.planned.append(f)
@@ -480,7 +503,7 @@ class Battle:
     def action(self, f, kind, target=None, skill='basic'):
         """행동 기록. 공격·적에게 쓰는 스킬은 노린 칸(cell)도 적어 둔다."""
         a = {'actor': f, 'kind': kind, 'target': target, 'skill': skill}
-        if kind in ('attack', 'skill') and target is not None:
+        if kind in ('attack', 'skill') and target is not None and target.side != f.side:
             a['cell'] = target.slot
         return a
 
@@ -556,7 +579,9 @@ class Battle:
 
     # ------------------------------------------------------------ 해내기
     def step(self, a):
-        if a['kind'] == 'skill' and self.self_skill(a['skill']):
+        if a['kind'] == 'skill' and a['skill'] == 'swap':   # 자리 바꾸기는 이동 단계에
+            return STEP['move']
+        if a['kind'] == 'skill' and (self.self_skill(a['skill']) or self.ally_skill(a['skill'])):
             return STEP['defend']
         return STEP[a['kind']]
 
@@ -584,9 +609,13 @@ class Battle:
             a = dict(a, thawed=True)
         kind = a['kind']
         if (f.blind == self.round and kind in ('attack', 'skill') and not self.self_skill(a['skill'])
-                and self.rng.random() < BLIND_MISS):   # 눈부셔서 헛친다 (모으던 힘도 흩어진다)
+                and not self.ally_skill(a['skill']) and self.rng.random() < BLIND_MISS):   # 눈부셔서 헛친다 (모으던 힘도 흩어진다)
             f.charging = None
             return None, STATUS_NAMES['blind']
+        if kind == 'skill' and self.ally_skill(a['skill']):   # 고른 아군이 그새 쓰러졌으면 못 한다
+            if not a['target'].alive or (a.get('other') is not None and not a['other'].alive):
+                return None, None
+            return a, None
         if kind == 'move':
             if self.at(f.side, a['target']) is not None:
                 return None, '이동 불가'
@@ -620,6 +649,12 @@ class Battle:
             return {'kind': kind, 'healed': healed, 'cost': cost}
         if kind == 'skill' and SKILLS[a['skill']].get('cooldown'):
             f.ready[a['skill']] = self.round + SKILLS[a['skill']]['cooldown']
+        if kind == 'skill' and a['skill'] == 'swap':   # 두 아군의 칸을 맞바꾼다
+            o = a['other']
+            t.slot, o.slot = o.slot, t.slot
+            return {'kind': 'swap', 'pair': (t, o)}
+        if kind == 'skill' and a['skill'] == 'cleanse':
+            return dict(self.cleanse(t), kind='cleanse')
         if kind == 'skill' and self.self_skill(a['skill']):
             if a['skill'] == 'taunt':
                 self.taunters[f.side] = f
@@ -676,21 +711,21 @@ class Battle:
             else:
                 r['scorch'] = self.burn_hp(f, t)
                 r['killed'] = not t.alive
-        if t.alive and self.effect(f) == 'ice' and not t.frozen and self.rng.random() < FREEZE_CHANCE:
+        if t.alive and not self.warded(t) and self.effect(f) == 'ice' and not t.frozen and self.rng.random() < FREEZE_CHANCE:
             t.frozen = True
             r['statuses'].append('freeze')
-        if t.alive and self.effect(f) == 'water':   # 물: 다음 턴 약화 + 느려짐
+        if t.alive and not self.warded(t) and self.effect(f) == 'water':   # 물: 다음 턴 약화 + 느려짐
             t.weak = t.slow = self.round + 1
             r['statuses'] += ['weak', 'slow']
-        if t.alive and self.effect(f) == 'poison':   # 독: 몇 턴 동안 턴 끝마다
+        if t.alive and not self.warded(t) and self.effect(f) == 'poison':   # 독: 몇 턴 동안 턴 끝마다
             t.poison.append([POISON_TURNS, max(1, round(f.atk * POISON_RATE))])
             r['statuses'].append('poison')
-        if t.alive and self.effect(f) == 'light':   # 빛: 다음 턴 눈부심
+        if t.alive and not self.warded(t) and self.effect(f) == 'light':   # 빛: 다음 턴 눈부심
             t.blind = self.round + 1
             r['statuses'].append('blind')
         r['sunk'] = self.sink(t) if t.stack is not None and not t.alive else []   # 탑 칸이 쓰러지면 위 칸들이 내려앉는다
         sk = SKILLS[skill]
-        if t.alive:
+        if t.alive and not self.warded(t):   # 씻어낸 아군은 상태 이상을 받지 않는다
             if sk.get('bind'):
                 t.bound = self.round + 1
                 r['bound'] = True
@@ -779,6 +814,20 @@ class Battle:
         if self.taunting(target):
             mul *= TAUNT_GUARD
         return max(1, round(attacker.atk * mul))
+
+    def cleanse(self, t):
+        """씻어내기: CLEANSE_CHANCE 로 t 의 상태 이상을 모두 풀고, 풀었든 못 풀었든 WARD_TURNS 턴 동안 막는다.
+        {'target', 'cleared': 푼 상태 이상 이름들, 'failed': 굴림에 졌다}."""
+        had = t.statuses(self.round)
+        failed = bool(had) and self.rng.random() >= CLEANSE_CHANCE
+        if had and not failed:
+            t.bound = t.weak = t.slow = t.blind = 0
+            t.burn, t.poison, t.frozen = [], [], False
+        t.ward = self.round + WARD_TURNS - 1
+        return {'target': t, 'cleared': [] if failed else had, 'failed': failed}
+
+    def warded(self, t):
+        return t.ward >= self.round
 
     def share(self, f):
         """생명 나눔: f 의 체력을 깎아 다른 아군 모두를 치료. {'cost', 'healed': [(아군, 치료한 양)]}."""

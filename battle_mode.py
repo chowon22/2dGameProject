@@ -126,6 +126,7 @@ anim = None                                # 진행 중인 행동 연출
 queue = []                                 # 이번 턴 남은 행동 (battle.queue)
 mode = None                                # 고르는 중: None / 'move' / 'skill' / 'attack' / 'support'
 skill = 'basic'                            # 'attack' 모드에서 쓸 것: 'basic' 이면 공격(평타), 아니면 그 스킬
+swap_first = None                          # 'ally' 모드 자리 바꾸기: 먼저 고른 아군
 popups = []                                # [글씨, x, y, 남은 시간, 색]
 gap = 0.0                                  # 행동 사이 쉬는 틈 남은 시간 (끝나면 다음 행동)
 scorch_fx = {}                             # 화상 피해를 막 받은 유닛 → 불꽃이 일렁일 남은 시간
@@ -318,6 +319,7 @@ def init():
     battle_state = battle.Battle(allies, enemies, ink=save_data.ink_left(save_data.current))   # 지원 치료에 쓸 잉크
     battle_state.defer_scorch = True           # 불 원소 화상 피해는 잠깐 뒤에 (do_scorch)
     anim, queue, mode, skill, popups = None, [], None, 'basic', []
+    cancel()
     gap = 0.0
     scorch_fx.clear()
     fx.clear()
@@ -449,10 +451,13 @@ def skill_name(s):
 
 
 def pick_skill(s):
-    global mode, skill
+    global mode, skill, swap_first
     f = battle_state.planner() if planning() else None
     if s == 'support':   # 지원: 도울 아군을 고른다
         mode = 'support'
+        return
+    if s != 'basic' and battle_state.ally_skill(s):   # 씻어내기·자리 바꾸기: 아군을 고른다
+        skill, mode, swap_first = s, 'ally', None
         return
     if f and s != 'basic' and (battle_state.self_skill(s) or battle_state.area(s)
                                or battle_state.charge_start(f, s)):   # 도발·흩뿌리기·조준 준비: 대상 없이 바로
@@ -461,12 +466,11 @@ def pick_skill(s):
     skill, mode = s, 'attack'
 
 
-def commit(f, kind, target=None, sk='basic'):
+def commit(f, kind, target=None, sk='basic', other=None):
     """행동을 정하고 다음 아군으로. 다 골랐으면 해내기 시작."""
-    global mode
-    if not battle_state.plan(f, kind, target, sk):
+    if not battle_state.plan(f, kind, target, sk, other):
         return False
-    mode = None
+    cancel()
     if battle_state.ready():
         begin_run()
     return True
@@ -479,15 +483,14 @@ def skip():
 
 
 def undo():
-    global mode
     if planning():
         battle_state.unplan()
-        mode = None
+        cancel()
 
 
 def cancel():
-    global mode
-    mode = None
+    global mode, swap_first
+    mode, swap_first = None, None
 
 
 # ---------------------------------------------------------------- 보스 부위
@@ -534,12 +537,15 @@ def valid_pick(f, v):
         return battle_state.can_hit(f, g, skill if mode == 'attack' else 'basic')
     if g.side == f.side and mode == 'support':
         return f.role == 'support' and g.alive and battle_state.afford(battle_state.support_cost(f, g))
+    if g.side == f.side and mode == 'ally':   # 씻어내기·자리 바꾸기
+        return g.alive
     if g.side == f.side and mode is None:   # 아군은 눌러서 행동을 고를 유닛으로
         return g.alive
     return False
 
 
 def click(mx, my):
+    global swap_first
     if result:
         end_button.click(mx, my)
         return
@@ -580,6 +586,16 @@ def click(mx, my):
         if not commit(f, 'support', g) and not battle_state.afford(battle_state.support_cost(f, g)):
             popups.append(['잉크 부족', v['x'], v['y'] + 140, 1.2, SOFT])
             sound.sfx('deny')
+    elif g.side == f.side and mode == 'ally':
+        if skill != 'swap':                   # 씻어내기: 누른 아군에게
+            commit(f, 'skill', g, skill)
+        elif swap_first is None:              # 자리 바꾸기: 첫째를 고르고
+            swap_first = g
+            sound.sfx('select')
+        elif g is swap_first:                 # 같은 아군을 다시 누르면 고른 것을 무른다
+            swap_first = None
+        else:                                 # 둘째를 고르면 정해진다
+            commit(f, 'skill', swap_first, 'swap', g)
     elif g.side == f.side:   # 아군을 누르면 그 유닛의 행동을 고른다 (순서 없이, 고른 유닛도 다시)
         battle_state.select(g)
         cancel()
@@ -662,8 +678,8 @@ def end_round():
 def start(a):
     global anim
     f, kind = a['actor'], a['kind']
-    if kind == 'skill' and battle_state.self_skill(a['skill']):
-        kind = a['skill']                   # 'taunt' / 'share'
+    if kind == 'skill' and (battle_state.self_skill(a['skill']) or battle_state.ally_skill(a['skill'])):
+        kind = a['skill']                   # 'taunt' / 'share' / 'cleanse' / 'swap'
     elif kind in ('attack', 'skill'):   # 적에게 쓰는 스킬도 공격과 같은 연출
         if f.side == 'enemy':
             kind = 'enemy'
@@ -671,15 +687,27 @@ def start(a):
             kind = 'shoot'
         else:
             kind = 'attack'
-    dur, hit = {'shoot': (SHOOT_TIME, SHOOT_TIME * SHOOT_HIT), 'move': (MOVE_TIME, 0.0),
+    dur, hit = {'shoot': (SHOOT_TIME, SHOOT_TIME * SHOOT_HIT), 'move': (MOVE_TIME, 0.0), 'swap': (MOVE_TIME, 0.0),
+                'cleanse': (SHARE_TIME, SHARE_TIME * 0.5),
                 'defend': (DEFEND_TIME, 0.0), 'taunt': (TAUNT_TIME, 0.0), 'share': (SHARE_TIME, SHARE_TIME * 0.5),
                 'charge': (CHARGE_TIME, CHARGE_TIME * 0.5)}.get(kind, (ACT_TIME, HIT_AT))
     anim = {'kind': kind, 'act': a, 'actor': f, 'target': a['target'], 't': 0.0, 'done': False,
             'dur': dur, 'hit': hit, 'later': []}   # later: [때, 할 일] 맞은 뒤 이어지는 것 (불 화상 피해)
     snd = {'attack': 'swing', 'enemy': 'swing', 'shoot': 'shoot', 'move': 'move', 'taunt': 'taunt',
-           'charge': 'charge'}.get(kind)   # 맞는 소리·수비 소리는 apply_hit 에서
+           'charge': 'charge', 'swap': 'move'}.get(kind)   # 맞는 소리·수비 소리는 apply_hit 에서
     if snd:
         sound.sfx(snd)
+    if kind == 'swap':   # 두 아군의 칸을 바로 맞바꾸고, 그림은 서로의 자리로 깡충 뛰어 간다
+        pair = (a['target'], a['other'])
+        anim['froms'] = {x: (view_of(x)['x'], view_of(x)['y']) for x in pair}
+        battle_state.execute(a)
+        for x in pair:
+            v = view_of(x)
+            v['x'], v['y'] = spot(x.side, x.slot)
+        for x in pair:
+            v = view_of(x)
+            popups.append(['자리 바꾸기', v['x'], v['y'] + 140, 1.0, SOFT])
+        anim['done'] = True
     if kind == 'move':   # 칸은 바로 옮기고, 그림은 깡충 뛰어 따라간다
         v = view_of(f)
         anim['from'] = (v['x'], v['y'])
@@ -713,6 +741,14 @@ def apply_hit():
             xv = view_of(x)
             popups.append([f'+{amt}', xv['x'], xv['y'] + 120, 1.4, (70, 150, 100)])
         sound.sfx('support')
+        return
+    if r['kind'] == 'cleanse':   # 씻어내기: 풀었으면 '씻어냄', 굴림에 졌으면 '실패', 어느 쪽이든 '면역 2턴'
+        tv = view_of(r['target'])
+        add_fx('splash', r['target'])
+        word = '씻어내기 실패' if r['failed'] else '씻어냄' if r['cleared'] else '씻어내기'
+        popups.append([word, tv['x'], tv['y'] + 150, 1.3, SOFT if r['failed'] else (70, 150, 100)])
+        popups.append([f'면역 {battle.WARD_TURNS}턴', tv['x'], tv['y'] + 120, 1.3, (90, 110, 200)])
+        sound.sfx('soak')
         return
     if r['kind'] == 'charge':   # 예고: 다음 턴에 큰 기술
         popups.append([f'{battle.SKILLS[r["skill"]]["name"]} 준비', av['x'], av['y'] + 90, 1.8, WARN])
@@ -1029,7 +1065,12 @@ def offset(v):
         e = u * u * (3 - 2 * u)
         fx, fy = anim['from']
         dx, dy = (fx - v['x']) * (1 - e), (fy - v['y']) * (1 - e) + math.sin(u * math.pi) * MOVE_HOP
-    elif anim and anim['actor'] is v['f'] and anim['kind'] in ('taunt', 'share'):   # 두 번 콩콩
+    elif anim and anim['kind'] == 'swap' and v['f'] in anim['froms']:   # 자리 바꾸기: 둘이 서로의 자리로
+        u = min(1.0, anim['t'] / anim['dur'])
+        e = u * u * (3 - 2 * u)
+        fx, fy = anim['froms'][v['f']]
+        dx, dy = (fx - v['x']) * (1 - e), (fy - v['y']) * (1 - e) + math.sin(u * math.pi) * MOVE_HOP
+    elif anim and anim['actor'] is v['f'] and anim['kind'] in ('taunt', 'share', 'cleanse'):   # 두 번 콩콩
         u = min(1.0, anim['t'] / anim['dur'])
         dy = abs(math.sin(u * math.pi * 2)) * 12
     elif anim and anim['actor'] is v['f'] and anim['kind'] in ('attack', 'enemy') and 'part' not in v:   # 부위는 제자리에서 휘두른다
@@ -1490,8 +1531,10 @@ def draw_hud():
         name = label(view_of(f))
         boss = any(e.boss for e in battle_state.alive('enemy'))
         attack = '공격 부위 선택' if boss else '공격 대상 선택' + ('' if f.reach == 'far' else ' (가까운 앞줄)')
+        pick = ('씻어내기 대상 선택' if skill != 'swap' else '바꿀 아군 선택' if swap_first is None
+                else '바꿀 아군 하나 더 선택')
         msg = f'{name} | ' + {'move': '이동할 칸 선택', 'skill': '스킬 선택', 'attack': attack,
-                              'support': '지원 대상 선택'}.get(mode, '행동 선택')
+                              'support': '지원 대상 선택', 'ally': pick}.get(mode, '행동 선택')
         if mode == 'support':   # 지원 치료에 쓸 수 있는 남은 잉크
             text.draw('남은 잉크  ' + (ink_text(battle_state.ink) or '없음'), W / 2, 646, 20, (90, 110, 200), 'c')
         warn = next((e for e in battle_state.alive('enemy') if e.charging), None)

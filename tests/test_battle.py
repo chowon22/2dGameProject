@@ -243,6 +243,63 @@ class BattleTest(unittest.TestCase):
         self.play(b)
         self.assertIsNone(archer.charging)
 
+    def test_swap(self):
+        b = self.make([{'hp': 10, 'atk': 1, 'role': 'tank'}, {'hp': 10, 'atk': 1, 'role': 'ranged'},
+                       {'hp': 10, 'atk': 1, 'role': 'support'}], [{'hp': 10, 'atk': 1, 'passive': True}],
+                      ally_slots=[0, 3, 4])
+        tank, archer, sup = b.allies
+        self.assertIn('swap', sup.skills)
+        self.assertFalse(b.plan(sup, 'skill', tank, 'swap'))                  # 둘을 골라야
+        self.assertFalse(b.plan(sup, 'skill', tank, 'swap', tank))            # 서로 다른 둘
+        self.assertFalse(b.plan(sup, 'skill', tank, 'swap', b.enemies[0]))    # 아군끼리만
+        self.assertTrue(b.plan(sup, 'skill', tank, 'swap', archer))
+        self.assertEqual(b.step(b.plans[sup]), battle.STEP['move'])           # 이동 단계에
+        b.plan(tank, 'wait')
+        b.plan(archer, 'wait')
+        self.play(b)
+        self.assertEqual((tank.slot, archer.slot), (3, 0))
+        self.assertTrue(b.usable(sup, 'swap'))                                # 쿨다운 없음
+
+    def test_cleanse(self):
+        b = self.make([{'hp': 100, 'atk': 1, 'role': 'support'}, {'hp': 100, 'atk': 1, 'role': 'melee'}],
+                      [{'hp': 10, 'atk': 1, 'passive': True}])
+        sup, melee = b.allies
+        foe = b.enemies[0]
+        melee.frozen, melee.poison, melee.bound = True, [[3, 5]], b.round + 1
+        b.rng = random.Random()
+        b.rng.random = lambda: 0.59                                           # 60% 안: 모두 풀린다
+        r = b.cleanse(melee)
+        self.assertFalse(r['failed'])
+        self.assertEqual(melee.statuses(b.round), [])
+        melee.frozen, melee.poison = True, [[3, 5]]
+        b.rng.random = lambda: 0.6                                            # 60% 밖: 하나도 안 풀린다
+        r = b.cleanse(melee)
+        self.assertTrue(r['failed'])
+        self.assertEqual(set(melee.statuses(b.round)), {'freeze', 'poison'})
+        melee.frozen, melee.poison = False, []
+        b.rng.random = lambda: 0.0                                            # 면역 중엔 덩굴에 맞아도 안 묶인다
+        h = b.hit(foe, melee, 'vine')
+        self.assertGreater(h['dmg'], 0)
+        self.assertEqual((h['statuses'], b.held(melee)), ([], False))
+        b.end_round()
+        self.assertFalse(b.hit(foe, melee, 'vine')['statuses'])               # 2턴째도
+        b.end_round()
+        self.assertEqual(b.hit(foe, melee, 'vine')['statuses'], ['bind'])     # 3턴째부터 다시 걸린다
+
+    def test_cleanse_plan(self):
+        b = self.make([{'hp': 100, 'atk': 1, 'role': 'support'}, {'hp': 100, 'atk': 1, 'role': 'melee'}],
+                      [{'hp': 10, 'atk': 1, 'passive': True}])
+        sup, melee = b.allies
+        self.assertFalse(b.plan(sup, 'skill', b.enemies[0], 'cleanse'))      # 아군에게만
+        self.assertTrue(b.plan(sup, 'skill', melee, 'cleanse'))
+        b.plan(melee, 'wait')
+        self.play(b)
+        self.assertTrue(b.warded(melee))
+        for rnd in (1, 2):                                                    # 3턴에 한 번
+            self.assertFalse(b.usable(sup, 'cleanse'), rnd)
+            b.end_round()
+        self.assertTrue(b.usable(sup, 'cleanse'))
+
     def test_plan_any_order(self):
         b = self.make([{'hp': 10, 'atk': 1, 'role': 'melee'}, {'hp': 10, 'atk': 1, 'role': 'tank'},
                        {'hp': 10, 'atk': 1, 'role': 'ranged'}], [{'hp': 10, 'atk': 1}])
