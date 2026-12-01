@@ -369,8 +369,14 @@ def open_settings():
 
 
 def leave():
-    """스테이지 고르기로 (전투 화면과 출전 준비 화면을 함께 닫는다). 도망쳐도 다친 건 그대로."""
+    """스테이지 고르기로 (전투 화면과 출전 준비 화면을 함께 닫는다). 도망쳐도 다친 건 그대로.
+    최종보스를 이기고 아직 엔딩을 안 봤으면 엔딩으로."""
     save_hp()
+    st = stages.stage(stage_id) or {}
+    if result == 'win' and st.get('final') and not save_data.current.get('ending_seen'):
+        import ending_mode   # 엔딩은 이때만 부른다
+        game_framework.reset_mode(ending_mode)
+        return
     game_framework.pop_mode()
     game_framework.pop_mode()
 

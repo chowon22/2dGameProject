@@ -21,7 +21,7 @@ GAP = 0.04               # 같은 효과음을 이보다 짧은 사이에 또 �
 # 화면(모드 모듈 이름) → 배경음. 없는 화면(설정·세이브 고르기·로딩)은 흐르던 곡을 그대로 둔다.
 # 전투는 battle_mode.music() 이 스테이지에 따라 정한다
 MODE_BGM = {
-    'title_mode': 'title', 'cutscene_mode': 'title',
+    'title_mode': 'title', 'cutscene_mode': 'title', 'ending_mode': 'title',
     'prepare_mode': 'prepare', 'world_mode': 'prepare', 'units_mode': 'prepare', 'draw_mode': 'prepare',
 }
 

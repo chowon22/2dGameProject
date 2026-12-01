@@ -30,6 +30,7 @@ log = ['개발자 콘솔 | help 로 명령 목록 | ` 로 닫기']
 history = []
 hist_at = 0
 _blink = 0
+pending = None   # 화면을 바꾸는 명령은 그리기가 끝난 뒤에 (화면 처리 도중에 쌓인 화면을 비우지 않게)
 
 
 def install():
@@ -40,13 +41,17 @@ def install():
     _real_update = pico2d.update_canvas
 
     def update_canvas():
+        global pending
         if is_open:
             draw()
         _real_update()
+        if pending:
+            action, pending = pending, None
+            action()
     pico2d.update_canvas = update_canvas
     import name_field
     name_field.get_events = _wrap_events(name_field.get_events)
-    dev_commands.hooks.update(reload_title=_reload_title, win=_win)
+    dev_commands.hooks.update(reload_title=_reload_title, win=_win, ending=_ending)
 
 
 def _wrap_events(real):
@@ -120,6 +125,18 @@ def _win():
         f.hp = 0
     battle_mode.finish_battle('win')
     return f'승리 | {battle_mode.stage_id}'
+
+
+def _ending():
+    global pending, is_open
+
+    def go():
+        import game_framework
+        import ending_mode
+        game_framework.reset_mode(ending_mode)
+    pending = go
+    is_open = False
+    return '엔딩 재생'
 
 
 def draw():

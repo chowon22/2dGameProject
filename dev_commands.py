@@ -17,10 +17,11 @@ HELP = (
     'theme [이름]   타이틀 그림체',
     'night <on|off|auto>   타이틀 밤 고정',
     'save   지금 세이브 저장',
+    'ending   엔딩 보기',
 )
 
 # 화면 쪽에서 채워 준다 (dev_console): 타이틀 다시 불러오기, 지금 전투 이기기
-hooks = {'reload_title': lambda: None, 'win': lambda: '전투 중 아님'}
+hooks = {'reload_title': lambda: None, 'win': lambda: '전투 중 아님', 'ending': lambda: '엔딩 없음'}
 
 
 def run(line):
@@ -133,9 +134,14 @@ def cmd_night(mode):
     return out
 
 
+def cmd_ending():
+    return [hooks['ending']()]
+
+
 def cmd_save():
     return ['저장함'] if save_data.save_current() else ['세이브 없음']
 
 
 COMMANDS = {'help': cmd_help, 'ink': cmd_ink, 'unlock': cmd_unlock, 'clear': cmd_clear, 'reset': cmd_reset,
-            'heal': cmd_heal, 'win': cmd_win, 'theme': cmd_theme, 'night': cmd_night, 'save': cmd_save}
+            'heal': cmd_heal, 'win': cmd_win, 'theme': cmd_theme, 'night': cmd_night, 'save': cmd_save,
+            'ending': cmd_ending}
