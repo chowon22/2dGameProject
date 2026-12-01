@@ -1,7 +1,7 @@
 """원소 안내 화면. 준비 화면의 '원소' 를 누르면 그 위에 뜬다 (push_mode).
 
 칸 셋 (위 오른쪽 칸 버튼):
-- 원소: 원소마다 마크, 만드는 법(잉크병), 이기는 원소, 지는 원소, 원소 효과. 아래에 원소·세기 규칙
+- 원소: 원소마다 마크, 만드는 법(잉크병), 강한 원소, 약한 원소, 원소 효과. 아래에 원소·세기 규칙
 - 상성표: 치는 원소(줄) x 맞는 원소(칸) 배율표 (세기 100% 기준). 아래에 배율 식
 - 상태 이상: 이름, 효과, 거는 쪽
 숫자는 모두 stats·battle 상수에서 가져와 규칙을 고치면 안내도 따라 바뀐다.
@@ -35,7 +35,7 @@ ELEMENTS = ('fire', 'grass', 'water', 'lightning', 'ice', 'poison', 'light')
 INK_OF = {v: k for k, v in stats.ELEMENT_OF.items()}   # 원소 → 잉크 색
 
 # 원소 칸: 열 x, 첫 줄 y, 줄 간격
-COL_MARK, COL_NAME, COL_MAKE, COL_WIN, COL_LOSE, COL_EFFECT = 70, 104, 200, 436, 566, 686
+COL_MARK, COL_NAME, COL_MAKE, COL_WIN, COL_LOSE, COL_EFFECT = 70, 104, 200, 436, 650, 770
 ROW_HEAD, ROW_TOP, ROW_STEP = 590, 538, 56
 # 상성표: 칸 크기, 왼쪽 위 칸 가운데
 CELL_W, CELL_H, GRID_X, GRID_Y = 112, 52, 320, 540
@@ -51,16 +51,16 @@ status_colors = {}
 
 
 def effect_text(el):
-    """원소 효과 한 줄 (세기 100% 부터, 아군만)."""
+    """원소 효과 한 줄 (세기 100% 부터, 아군만, 약한 상대에겐 없음)."""
     b = battle
     return {
-        'fire': f'친 뒤 화상 피해 한 번 더  |  공격력 x{b.BURN_RATE:g}',
-        'grass': f'턴 끝마다 자기 체력 {b.GROW_RATE * 100:g}% 회복',
-        'water': f'맞은 적 다음 턴 약화 + 느려짐',
-        'lightning': f'옆 칸 적 하나에 한 번 더  |  피해 x{b.CHAIN_POWER:g}',
-        'ice': f'맞은 적 {b.FREEZE_CHANCE * 100:g}% 로 얼림',
-        'poison': f'{b.POISON_TURNS}턴 동안 턴 끝마다 독 피해  |  공격력 x{b.POISON_RATE:g}',
-        'light': f'맞은 적 다음 턴 공격 {b.BLIND_MISS * 100:g}% 빗나감',
+        'fire': f'공격 시 추가 화상 피해 (공격력 x{b.BURN_RATE:g})',
+        'grass': f'턴 끝에 체력 {b.GROW_RATE * 100:g}% 회복',
+        'water': '공격 시 다음 턴 약화 + 느려짐',
+        'lightning': f'공격 시 옆 적 추가 공격 (피해 x{b.CHAIN_POWER:g})',
+        'ice': f'공격 시 {b.FREEZE_CHANCE * 100:g}% 확률로 얼림',
+        'poison': f'공격 시 {b.POISON_TURNS}턴 독 (턴마다 공격력 x{b.POISON_RATE:g})',
+        'light': f'공격력 x{b.LIGHT_POWER:g}  |  공격 시 다음 턴 {b.BLIND_MISS * 100:g}% 빗나감',
     }[el]
 
 
@@ -183,7 +183,7 @@ def draw_recipe(color, x, y):
 
 
 def draw_elements():
-    for x, word in ((COL_NAME - 34, '원소'), (COL_MAKE, '만드는 법'), (COL_WIN, '이김'), (COL_LOSE, '짐'),
+    for x, word in ((COL_NAME - 34, '원소'), (COL_MAKE, '만드는 법'), (COL_WIN, '강함'), (COL_LOSE, '약함'),
                     (COL_EFFECT, '원소 효과 (세기 100% 부터)')):
         text.draw(word, x, ROW_HEAD, 20, SOFT)
     for i, el in enumerate(ELEMENTS):
@@ -198,6 +198,7 @@ def draw_elements():
     pct = round(stats.ELEMENT_MIN_SHARE * 100)
     text.draw(f'원소: 가장 많이 칠한 색 (칠한 곳의 {pct}% 넘게)  |  검정만 칠하면 원소 없음', 60, y, 20, SOFT)
     text.draw('세기: 그 색 잉크 1 = 1%  |  원소 효과는 세기 100% 부터, 아군만', 60, y - 32, 20, SOFT)
+    text.draw(f'약한 상대: 피해 x{stats.LOSE_MUL:g}, 원소 효과 없음', 60, y - 64, 20, SOFT)
 
 
 def draw_chart():
@@ -224,9 +225,8 @@ def draw_chart():
                 draw_rectangle(x0, y0, x1, y1, 240, 234, 244, filled=True)
                 text.draw('-', x, y - 1, 20, SOFT, 'c')
     y = GRID_Y - CELL_H * len(ELEMENTS) - 18
-    lo = stats.LOSE_MUL_MIN
     text.draw('배율은 세기 100% 기준  |  검정(원소 없음)은 늘 x1', 60, y, 20, SOFT)
-    text.draw(f'이길 때 x(1.25 + 0.25 x 세기)  |  질 때 x(0.8 - 0.1 x 세기), x{lo:g} 아래로는 안 내려감', 60, y - 32, 20, SOFT)
+    text.draw(f'강할 때 x(1.25 + 0.25 x 세기)  |  약할 때 x{stats.LOSE_MUL:g}, 원소 효과 없음', 60, y - 32, 20, SOFT)
 
 
 def draw_status():
