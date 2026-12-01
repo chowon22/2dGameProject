@@ -28,6 +28,7 @@ WHITE = (255, 255, 255)
 SOFT_PLUM = bg.SOFT_PLUM
 GROUND_Y = 560          # 땅 윗선 (PIL y). 실행 중 소년 발이 닿는 높이와 맞춘다 (prepare_mode.GROUND)
 INK_BLACK = (44, 38, 56)
+BOY_RUN_FEET = 176      # boy_run_*.png 의 발바닥 y (tools/slice_boy_run.py 출력)
 
 
 def save(img, name):
@@ -66,11 +67,15 @@ def _hills(sh, tint, base_y, alpha, period, amp, seed_off):
     def hy(x):
         return (base_y - amp * math.sin(2 * math.pi * x / period + seed_off)
                 - amp * 0.4 * math.sin(2 * math.pi * x / (period / 2) + seed_off * 2))
-    hill = [(x, hy(x - W)) for x in range(W - 20, W * 2 + 40, 20)]
-    m = bg.poly_mask((W * 3, H), hill + [(W * 2 + 40, H), (W - 20, H)])
+    # 마스크는 세 장 폭 전체에 깐다: 가운데 번짐이 양옆으로 넘친 부분도 잘리지 않고 반대편으로 접혀 들어가야
+    # 이음매(오른쪽 끝 빈 틈 + 세로로 딱 잘린 경계)가 생기지 않는다
+    hill = [(x, hy(x - W)) for x in range(-20, W * 3 + 40, 20)]
+    m = bg.poly_mask((W * 3, H), hill + [(W * 3 + 40, H), (-20, H)])
     f = Sheet(W * 3, H, seed=sh.rng.randint(0, 9999))
-    for x in range(W, W * 2, 160):  # 번짐은 가운데 한 장 안에만 (접을 때 두 번 겹치지 않게)
-        f.wash(x, base_y + 70, 140, 110, tint, alpha=alpha, layers=2, blur=6)
+    for i in range(8):  # 번짐 중심은 가운데 한 장 안에만 (접을 때 두 번 겹치지 않게), 간격은 조금씩 흔든다
+        x = W + i * W / 8 + f.rng.uniform(-30, 30)
+        f.wash(x, base_y + 70 + f.rng.uniform(-12, 12), f.rng.uniform(125, 155), 110, tint, alpha=alpha,
+               layers=2, blur=6)
     sh.masked(f, m)
     sh.stroke([p for p in hill if W <= p[0] <= W * 2], 2.4, SOFT_PLUM, 170, amp=2, taper=False)
 
@@ -79,7 +84,7 @@ def far():
     """먼 언덕 두 겹 + 아주 작은 나무 실루엣."""
     def draw(sh):
         _hills(sh, PASTEL['lavender'], 400, 150, 640, 34, 0.6)
-        for x in range(W + 60, W * 2, 230):
+        for x in (W + 60, W + 310, W + 505, W + 790, W + 1000, W + 1175):  # 고르지 않은 간격
             ty = 400 - 34 * math.sin(2 * math.pi * (x - W) / 640 + 0.6) - 13.6 * math.sin(2 * math.pi * (x - W) / 320 + 1.2)
             sh.wash(x, ty - 26, 18, 22, PASTEL['mint'], alpha=150, layers=2, blur=3)
             sh.stroke([(x, ty + 4), (x, ty - 10)], 2.2, SOFT_PLUM, 160)
@@ -125,36 +130,80 @@ def mid():
     return wrapped(draw, 321)
 
 
+def _wrap_dist(a, b):
+    d = abs(a - b) % W
+    return min(d, W - d)
+
+
 def ground():
-    """땅 띠: 민트빛 풀밭 + 흙길, 풀 포기와 꽃 (아래 160px)."""
+    """땅 띠: 민트빛 풀밭 + 흙길, 풀 포기와 꽃·작은 돌 (아래 160px).
+
+    풀·꽃·돌은 간격을 고르게 두지 않고 흩뿌린다 (같은 무늬가 반복돼 보이지 않게).
+    돌은 땅 윗선이 아니라 풀밭 안쪽에 둔다: 윗선에 두면 다른 빠르기로 흐르는 나무·덤불과 자꾸 겹친다.
+    """
     gh = H - GROUND_Y + 20  # 이미지 높이 (윗선 위로 20px 여유)
     top = 20
 
     def draw(sh):
-        sh.fill_poly([(W, top), (W * 2, top), (W * 2, gh), (W, gh)], (226, 242, 224), 255)
-        for x in range(W, W * 2, 160):
-            sh.wash(x, top + 70, 130, 70, PASTEL['mint'], alpha=130, layers=2, blur=6)
-        for x in range(W, W * 2, 160):  # 흙길
-            sh.wash(x, top + 46, 150, 16, PASTEL['peach'], alpha=150, layers=2, blur=4, wobble=0.1)
+        rng = sh.rng
+        for i in range(8):
+            sh.wash(W + i * W / 8 + rng.uniform(-40, 40), top + 70 + rng.uniform(-10, 18), rng.uniform(105, 150),
+                    rng.uniform(55, 80), PASTEL['mint'], alpha=rng.randint(105, 140), layers=2, blur=6)
+        for i in range(10):  # 흙길
+            sh.wash(W + i * W / 10 + rng.uniform(-30, 30), top + 46 + rng.uniform(-3, 3), rng.uniform(110, 150),
+                    rng.uniform(13, 18), PASTEL['peach'], alpha=rng.randint(130, 160), layers=2, blur=4, wobble=0.1)
         line = [(x, top + 3 * math.sin(2 * math.pi * (x - W) / 320) + 2 * math.sin(2 * math.pi * (x - W) / 128))
                 for x in range(W, W * 2 + 1, 16)]
         sh.stroke(line, 4.2, amp=1.6, taper=False)
-        for x in range(W + 20, W * 2, 52):
-            y = top + 70 + (x * 7) % 50
-            sh.stroke([(x, y), (x + 16, y)], 2.2, SOFT_PLUM, 150)
-        for x in range(W + 40, W * 2, 130):
-            bg.grass_tuft(sh, x + sh.rng.uniform(-20, 20), top + 4, sh.rng.uniform(0.8, 1.2))
+
+        # 윗선 풀 포기: 띄엄띄엄, 한 포기~세 포기 무리, 크기도 제각각
+        x = rng.uniform(10, 60)
+        while x < W - 50:
+            n = rng.choice((1, 1, 2, 2, 3))
+            for k in range(n):
+                bg.grass_tuft(sh, W + x + k * rng.uniform(11, 17), top + 4, rng.uniform(0.55, 1.15))
+            x += rng.uniform(70, 240)
+
+        # 풀밭 안쪽: 돌 → 꽃 → 풀 자국 순서로, 서로 겹치지 않게 자리를 고른다
+        taken = []
+
+        def place(r, y0, y1, tries=60):
+            for _ in range(tries):
+                px, py = rng.uniform(0, W), rng.uniform(y0, y1)
+                if all(_wrap_dist(px, qx) ** 2 + (py - qy) ** 2 > (r + qr) ** 2 for qx, qy, qr in taken):
+                    taken.append((px, py, r))
+                    return px, py
+            return None
+
+        for rx in (20, 15, 13):
+            p = place(rx + 14, top + 92, gh - 22)
+            if p:
+                bg.rock(sh, W + p[0], p[1], rx, rx * 0.55, PASTEL[rng.choice(('lavender', 'sky', 'pink'))])
         tints = list(PASTEL.values())
-        for i in range(22):
-            bg.flower(sh, W + sh.rng.uniform(0, W), top + sh.rng.uniform(70, gh - 20), tints[i % len(tints)])
-        for x in range(W + 300, W * 2, 520):
-            bg.rock(sh, x, top + 8, 22, 12, PASTEL['lavender'])
-    return wrapped(draw, 331, gh)
+        for i in range(18):
+            p = place(11, top + 62, gh - 14)
+            if p:
+                bg.flower(sh, W + p[0], p[1], tints[rng.randrange(len(tints))])
+        for i in range(26):
+            p = place(12, top + 64, gh - 8)
+            if not p:
+                continue
+            px, py = W + p[0], p[1]
+            if rng.random() < 0.35:   # 작은 풀 포기
+                bg.grass_tuft(sh, px, py, rng.uniform(0.4, 0.6))
+            else:                     # 길이·기울기가 다른 짧은 붓 자국
+                ln, tilt = rng.uniform(8, 18), rng.uniform(-2.5, 2.5)
+                sh.stroke([(px - ln / 2, py - tilt), (px + ln / 2, py + tilt)], rng.uniform(1.8, 2.4), SOFT_PLUM,
+                          rng.randint(120, 160))
+    # 바탕색은 접은 뒤에 따로 깐다: 시트 안에서 칠하면 축소할 때 양끝이 반투명해져 이음매에 세로선이 남는다
+    out = Image.new('RGBA', (W, gh), (0, 0, 0, 0))
+    out.paste((226, 242, 224, 255), (0, top, W, gh))
+    out.alpha_composite(wrapped(draw, 331, gh))
+    return out
 
 
 # ================================================================ 소년 (tools/boy_anime.py)
 from boy_anime import boy, FEET  # noqa: E402
-import boy_line  # noqa: E402
 
 
 def shadow():
@@ -165,7 +214,7 @@ def shadow():
 
 # ================================================================ 로딩 화면
 def loading():
-    """밤하늘 수채 종이 한가운데 달리는 소년, 아래에 '여정을 준비하는 중' (점 세 개는 실행 중에 찍는다)."""
+    """밤하늘 수채 종이 한가운데 언덕 (달리는 소년은 실행 중에 그린다), 아래에 '여정을 준비하는 중' (점 세 개는 실행 중에 찍는다)."""
     base = bg.sky_gradient(night=True)
     sh = Sheet(W, H, seed=501)
     sh.line = PLUM
@@ -188,8 +237,7 @@ def loading():
     sh.stroke(hill, 3.6, (230, 220, 245), 230, taper=False)
     sh.wash(640, 410, 190, 120, (255, 240, 200), alpha=60, layers=3, blur=12)   # 은은한 빛
     base.alpha_composite(sh.result())
-    b = boy_line.draw_frame(boy_line.POSES[0], 700, 0)     # 준비 화면과 같은 주인공 (1:1)
-    base.alpha_composite(b, (640 - b.width // 2 + 10, 452 - boy_line.FEET))
+    # 소년은 그림에 넣지 않는다: loading_mode 가 boy_run_0..7 을 (650, 발 높이 452) 에 1:1 로 돌려 그린다
     t = Sheet(W, H, seed=502)
     f = pastel.hand_font(46)
     t.ink_text('여정을 준비하는 중', f, 642, 594, (34, 28, 60), 150, anchor='mm')

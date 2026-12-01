@@ -889,7 +889,7 @@ HOURGLASS = (   # (이름, 모래 색, 가운데 y, 반지름) 아래부터
 
 def bulb_outline(cx, cy, r, up):
     """모래시계 유리 방울: 넓은 쪽(up 이면 위)은 둥글고 반대쪽은 목으로 좁아진다. 목 끝은 가운데 ± NECK."""
-    s = -1 if up else 1                      # 목이 있는 쪽 (위 방울은 아래로 좁아진다)
+    s = -1 if up else 1                      # 목이 있는 쪽 (위 방울은 위로, 아래 방울은 아래로 뾰족하다)
     neck = cy + s * r * 1.0
     wide = cy - s * r * 0.45
     far = cy - s * r * 0.95
@@ -915,7 +915,8 @@ def hourglass_piece(i):
             sh.stroke(tube(arm, 11, 11)[:15], 2.2, PLUM, 220, amp=0.3)
             sh.stroke(tube(arm, 11, 11)[15:], 2.2, PLUM, 220, amp=0.3)
             cut.filled(sh, roundish(cx + d * 89, cy - 36, 11, 10, 20), (214, 170, 130), 255, None, 4002 + d, width=2.6, solid=True)
-        neck = bezier((cx - 26, cy - r), (cx - NECK, cy - r * 0.6), (cx - NECK, cy + r * 0.6), (cx - 26, cy + r), 16) +             bezier((cx + 26, cy + r), (cx + NECK, cy + r * 0.6), (cx + NECK, cy - r * 0.6), (cx + 26, cy - r), 16)
+        neck = bezier((cx - 26, cy - r), (cx - NECK, cy - r * 0.6), (cx - NECK, cy + r * 0.6), (cx - 26, cy + r), 16) + \
+            bezier((cx + 26, cy + r), (cx + NECK, cy + r * 0.6), (cx + NECK, cy - r * 0.6), (cx + 26, cy - r), 16)
         def paint(f):
             f.fill_poly(neck, GLASS, 235)
             f.stroke([(cx, cy - r), (cx + 1, cy + r)], 4, sand, 240, amp=0.2, taper=False)   # 졸졸 흐르는 모래
@@ -946,7 +947,7 @@ def hourglass_piece(i):
             f.wash(cx + r * 0.3, cy + r * 0.4, r * 0.3, 10, light(sand, 0.4), alpha=170, layers=2, blur=2)
         f.wash(cx - r * 0.5, (cy + far_y) / 2, r * 0.13, r * 0.35, WHITE, alpha=230, layers=2, blur=2)   # 유리 반짝
     masked_fill(sh, outline, paint, 4007 + i)
-    sh.stroke(outline, 3.8)
+    sh.stroke(outline + [outline[0]], 3.8)   # 뾰족한 끝도 막는다
     # 나무 틀: 넓은 쪽 판 + 양옆 기둥 (기둥은 목 높이까지)
     plate_y = far_y - 10 if up else far_y + 10
     plate = [(cx - r * 1.28, plate_y - 10), (cx + r * 1.28, plate_y - 10), (cx + r * 1.28, plate_y + 10), (cx - r * 1.28, plate_y + 10)]

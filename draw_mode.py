@@ -553,7 +553,7 @@ def draw_inks():
             if name == painter.ERASER:
                 ink_wave.draw(x, y - 26, 48, 8)        # 지우개는 그림 바로 밑에 짧게
             else:
-                ink_wave.draw(x + 22, y - 18, 60, 9)
+                ink_wave.draw(x + 22, y - 25, 60, 9)
         if name == painter.ERASER:
             eraser_img.draw(x, y, 40, 40)
             continue

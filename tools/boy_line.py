@@ -303,14 +303,17 @@ def draw_frame(pose, seed, frame=0):
     shape(sh, behind_ear, HAIR, line=False, **hair_paint)
     sh.stroke(nape, LINE_W, amp=0.2, taper=False)
     sh.stroke(ear_line, LINE_W, amp=0.1, taper=False)   # 귀 밑에서 뒤로 휘어 내려가는 머리선
+    # 턱선을 머리카락 끝 모서리까지 이어 그려, 얼굴이 머리카락 밑으로 들어가 보이게 한다
+    sh.stroke(ellipse_points(hx + 4, hy + 6, 31, 28, 8, math.radians(NAPE_END - 6), math.radians(14)),
+              LINE_W, amp=0.2, taper=False)
     # 앞머리: 얼굴 윗부분을 덮는 모자 모양, 아래쪽 끝은 물결
     fringe = smooth([(hx - 26, hy + 14), (hx - 30, hy - 8), (hx - 16, hy - 32), (hx + 10, hy - 36),
-                     (hx + 30, hy - 26), (hx + 37, hy - 6), (hx + 34, hy + 2),
-                     (hx + 26, hy - 6), (hx + 20, hy + 2), (hx + 12, hy - 7), (hx + 4, hy + 1),
+                     (hx + 30, hy - 26), (hx + 37, hy - 8), (hx + 34.5, hy + 1),
+                     (hx + 28, hy - 6), (hx + 20, hy + 2), (hx + 12, hy - 7), (hx + 4, hy + 1),
                      (hx - 4, hy - 8), (hx - 10, hy + 2), (hx - 18, hy - 2)], True, 6)
     shape(sh, fringe, HAIR, line=False, shade=(hx - 22, hy + 6, 10, 12), light=(hx + 4, hy - 26, 14, 6))
     # 앞머리 테두리는 얼굴과 만나는 물결 끝·옆선만 (머리카락 안쪽에는 선을 긋지 않는다)
-    sh.stroke(smooth([(hx + 37, hy - 6), (hx + 34, hy + 2), (hx + 26, hy - 6), (hx + 20, hy + 2), (hx + 12, hy - 7),
+    sh.stroke(smooth([(hx + 34.5, hy + 1), (hx + 28, hy - 6), (hx + 20, hy + 2), (hx + 12, hy - 7),
                       (hx + 4, hy + 1), (hx - 4, hy - 8), (hx - 10, hy + 2), (hx - 18, hy - 2), (hx - 17, hy + 7)],
                      False, 6), LINE_W, amp=0.4, taper=False)
     # 귀, 그리고 귀 위에 걸쳐 꽂은 깃펜 (관자놀이에서 귀 위를 지나 뒤로 거의 수평)
