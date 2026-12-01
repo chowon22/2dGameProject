@@ -2,7 +2,7 @@
 
 그릇 입구(납작한 타원) 크기의 RGBA 한 장을 매 프레임 새로 그린다.
 - 수위: 양이 많을수록 물감이 높이 차고(넓게), 적으면 바닥에 작게 고인다. 위에서 내려다봐 물감 둘레로 그릇 안쪽 벽이 보인다
-- 마블링: 두 잉크가 처음엔 양쪽에 나란히 부어져 있다. 저으면 가운데가 가장자리보다 빨리 돌아
+- 마블링: 두 잉크(하양은 세 잉크)가 처음엔 나란히 부어져 있다. 저으면 가운데가 가장자리보다 빨리 돌아
   (가운데일수록 많이 도는 회전) 두 색이 점점 가늘고 촘촘한 나선 띠로 늘어난다
 - 섞일수록(k) 띠 경계가 흐려지고 색이 섞은 잉크 색으로 바뀐다
 - 가장자리 그늘, 왼쪽 위 빛 반사, 종이결 같은 옅은 얼룩
@@ -77,20 +77,28 @@ def _geometry(rx, ry, level, pad):
     return geo
 
 
-def render(rx, ry, a, b, goal, k, twist, level, pad=2):
+def render(rx, ry, a, b, goal, k, twist, level, pad=2, c=None):
     """그릇 입구 (2rx+2pad) x (2ry+2pad) RGBA (첫 줄이 위).
     a, b: 두 잉크 색, goal: 섞은 잉크 색, k: 섞인 정도 0~1, twist: 저은 각도 (라디안, 방향 포함),
-    level: 수위 0~1 (None 이면 빈 그릇)."""
+    level: 수위 0~1 (None 이면 빈 그릇). c: 세 번째 잉크 색 (주면 세 색이 1/3 씩 나란히)."""
     geo = _geometry(rx, ry, level, pad)
     h, w = geo['size']
     rgb = geo['wall']
     if level is not None:
         # 가운데일수록 많이 돈다 → 나선 띠
         sharp = 7.0 * (1 - k) ** 1.5 + 0.2
-        m = (0.5 + 0.5 * np.tanh(sharp * np.sin(geo['base_angle'] - twist * geo['spin_k'])))[..., None]
-        a, b, goal = (np.asarray(c, np.float32) for c in (a, b, goal))
+        ang = geo['base_angle'] - twist * geo['spin_k']
         mix = min(1.0, k) ** 1.3
-        col = (b + (a - b) * m) * (1 - mix) + goal * mix
+        goal = np.asarray(goal, np.float32)
+        if c is None:
+            m = (0.5 + 0.5 * np.tanh(sharp * np.sin(ang)))[..., None]
+            a, b = (np.asarray(x, np.float32) for x in (a, b))
+            band = b + (a - b) * m
+        else:   # 세 띠: 각도마다 가장 가까운 색 쪽으로 (경계는 sharp 만큼 또렷하게)
+            wt = np.stack([np.exp(sharp * np.cos(ang - i * 2 * math.pi / 3)) for i in range(3)], -1)
+            wt /= wt.sum(-1, keepdims=True)
+            band = wt @ np.asarray((a, b, c), np.float32)
+        col = band * (1 - mix) + goal * mix
         col = col * geo['shade']
         col = col + (255 - col) * geo['hl']
         lq = geo['liquid']

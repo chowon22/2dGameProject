@@ -1,6 +1,6 @@
 """그리는 종이 (PRD 9.1 #2·#5·#6). pico2d 와 무관한 순수 로직이라 따로 테스트할 수 있다 (tests/test_painter.py).
 
-종이는 픽셀마다 '어떤 잉크가 칠해졌는지'만 기억한다 (0 = 빈 칸, 1~7 = COLORS 순서).
+종이는 픽셀마다 '어떤 잉크가 칠해졌는지'만 기억한다 (0 = 빈 칸, 1~8 = COLORS 순서).
 그래서 색별 픽셀 수(= 능력치·원소의 재료)가 언제나 정확하고, 덧칠하면 아래 색은 그만큼 줄어든다.
 
 - begin / drag / end: 마우스를 누르고 끌고 떼면, 지나간 자리에 동그라미 붓을 촘촘히 찍는다 (빠르게 움직여도 이어진다)
@@ -15,15 +15,19 @@ import math
 import numpy as np
 from PIL import Image
 
-# 뒤 셋은 잉크 섞기(mix_mode)로 만드는 섞은 잉크. 라벨 번호가 바뀌지 않도록 늘 뒤에 덧붙인다
-COLORS = ('black', 'red', 'green', 'blue', 'yellow', 'cyan', 'magenta')
+# 뒤 넷은 잉크 섞기(mix_mode)로 만드는 섞은 잉크. 라벨 번호가 바뀌지 않도록 늘 뒤에 덧붙인다
+COLORS = ('black', 'red', 'green', 'blue', 'yellow', 'cyan', 'magenta', 'white')
 BASE_COLORS = COLORS[:4]
-NAMES = {'black': '검정', 'red': '빨강', 'green': '초록', 'blue': '파랑', 'yellow': '노랑', 'cyan': '청록', 'magenta': '자홍'}
-MIXES = {'yellow': ('red', 'green'), 'cyan': ('green', 'blue'), 'magenta': ('red', 'blue')}   # 섞은 잉크 ← 두 잉크 (1 + 1 → 1)
+NAMES = {'black': '검정', 'red': '빨강', 'green': '초록', 'blue': '파랑', 'yellow': '노랑', 'cyan': '청록', 'magenta': '자홍',
+         'white': '하양'}
+# 섞은 잉크 ← 재료 잉크들 (재료마다 n 씩 써서 n x MIX_YIELD 를 만든다. 하양은 빛의 삼원색 셋을 섞는다)
+MIXES = {'yellow': ('red', 'green'), 'cyan': ('green', 'blue'), 'magenta': ('red', 'blue'), 'white': ('red', 'green', 'blue')}
+MIX_YIELD = {'white': 0.5}   # 없으면 1 (1 + 1 → 1). 하양은 다른 잉크의 절반만 나온다
 ERASER = 'eraser'
 # 칠한 색 (수채화 느낌 팔레트, PRD 8.1). 저장한 PNG 를 다시 읽을 때 가장 가까운 색으로 되돌린다.
 RGB = {'black': (44, 38, 56), 'red': (222, 84, 96), 'green': (70, 170, 108), 'blue': (72, 124, 214),
-       'yellow': (234, 186, 58), 'cyan': (60, 182, 194), 'magenta': (196, 82, 172)}
+       'yellow': (234, 186, 58), 'cyan': (60, 182, 194), 'magenta': (196, 82, 172),
+       'white': (244, 228, 172)}   # 하양: 흰 종이에서도 선이 보이게 금빛 도는 상아색
 PIXELS_PER_INK = 50   # 잉크 1 로 칠할 수 있는 픽셀 수 (수치는 미정 사항, 나중에 조정)
 BRUSH_R = 3.0         # 붓 반지름 (선 굵기 6px 남짓, PRD 8.1 선 굵기 3~5px 와 맞춤)
 ERASER_R = 9.0

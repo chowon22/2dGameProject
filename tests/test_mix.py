@@ -44,6 +44,15 @@ class MixLiquidTest(unittest.TestCase):
         done = self.render(k=1.0, twist=40.0, level=1.0)[30, 20:134, :3].astype(int)
         self.assertLess(np.abs(done - np.array(YELLOW)).mean(), 40)      # 다 섞이면 노랑
 
+    def test_three_inks_for_white(self):
+        """하양: 세 잉크가 나란히 셋 다 보이고, 다 섞이면 하양이 된다."""
+        blue, white = (72, 124, 214), (244, 228, 172)
+        img = mix_liquid.render(75, 23, RED, GREEN, white, 0.0, 0.0, 1.0, c=blue)[..., :3].reshape(-1, 3).astype(int)
+        for col in (RED, GREEN, blue):
+            self.assertLess(np.abs(img - np.array(col)).sum(1).min(), 60)      # 세 색이 다 보인다
+        done = mix_liquid.render(75, 23, RED, GREEN, white, 1.0, 40.0, 1.0, c=blue)[30, 20:134, :3].astype(int)
+        self.assertLess(np.abs(done - np.array(white)).mean(), 40)
+
     def test_stirring_changes_pattern(self):
         self.assertFalse(np.array_equal(self.render(twist=0.0), self.render(twist=6.0)))
 

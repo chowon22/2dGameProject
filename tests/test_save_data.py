@@ -79,7 +79,7 @@ class SaveDataTest(unittest.TestCase):
             json.dump({'ink': {'black': 5, 'red': 3, 'green': 0, 'blue': 1}}, f)
         ink = save_data.load(1, self.dir)['ink']
         self.assertEqual(ink['red'], 3)
-        self.assertEqual((ink['yellow'], ink['cyan'], ink['magenta']), (0, 0, 0))
+        self.assertEqual((ink['yellow'], ink['cyan'], ink['magenta'], ink['white']), (0, 0, 0, 0))
 
     def test_mix_ink(self):
         data = save_data.blank(1)
@@ -92,6 +92,26 @@ class SaveDataTest(unittest.TestCase):
         self.assertFalse(save_data.mix_ink(data, 'magenta', 0))
         self.assertTrue(save_data.mix_ink(data, 'yellow', 1, made=2))   # 미니게임을 잘하면 더 많이
         self.assertEqual((data['ink']['red'], data['ink']['green'], data['ink']['yellow']), (6, 0, 5))
+
+    def test_mix_white(self):
+        """하양 = 빨강 + 초록 + 파랑, 절반만 나오고 에피 5 가 열려야 섞인다."""
+        data = save_data.blank(1)
+        data['ink'].update(red=10, green=10, blue=6)
+        self.assertFalse(save_data.mix_open(data, 'white'))
+        self.assertEqual(save_data.max_mix(data, 'white'), 0)
+        self.assertFalse(save_data.mix_ink(data, 'white', 2))
+        self.assertTrue(save_data.mix_open(data, 'yellow'))
+        data['cleared'].append('4-7')                               # 에피 4 를 깨면 에피 5 가 열린다
+        self.assertTrue(save_data.mix_open(data, 'white'))
+        self.assertEqual(save_data.max_mix(data, 'white'), 6)       # 파랑이 가장 적다
+        self.assertTrue(save_data.mix_ink(data, 'white', 4))        # 1 + 1 + 1 -> 0.5
+        self.assertEqual([data['ink'][c] for c in ('red', 'green', 'blue', 'white')], [6, 6, 2, 2])
+        self.assertEqual(save_data.mix_yield('white', 1), 1)        # 섞었으면 적어도 1
+        self.assertEqual(save_data.mix_yield('white', 10, 1.3), 6)  # 등급 배율도 곱한다
+        self.assertEqual(save_data.mix_yield('yellow', 10), 10)
+        locked = save_data.blank(2)
+        locked['unlock_all'] = True
+        self.assertTrue(save_data.mix_open(locked, 'white'))
 
     def test_intro_seen(self):
         """새 게임은 도입 이야기를 아직 안 봤고, 본 것으로 적으면 다시 불러와도 남는다."""

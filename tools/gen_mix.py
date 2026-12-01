@@ -1,7 +1,7 @@
 """잉크 섞기 화면 이미지 (image/mix/*.png) 와 섞은 잉크병 (image/prepare/ink_<노랑·청록·자홍>.png).
 
 다른 화면 이미지를 다시 만들지 않도록 이 화면에 새로 필요한 것만 만든다.
-- prepare/ink_yellow·cyan·magenta.png: 잉크병 (gen_prepare.ink_icon 과 같은 그림)
+- prepare/ink_yellow·cyan·magenta·white.png: 잉크병 (gen_prepare.ink_icon 과 같은 그림)
 - mix/recipe.png, recipe_on.png: 섞을 잉크 고르는 쪽지 (고르면 노랗게)
 - mix/bowl.png: 잉크를 젓는 그릇 (안쪽은 비어 있어 아래에 그린 물감이 보인다)
 - mix/ring.png: 저을 자리를 알려 주는 점선 원
@@ -19,7 +19,8 @@ import gen_title_pastel as pastel  # noqa: E402
 from sketch import Sheet, ellipse_points, PASTEL, PLUM  # noqa: E402
 
 OUT = os.path.join(pastel.ROOT, 'image', 'mix')
-INK_ICONS = {'yellow': (240, 200, 84), 'cyan': (96, 196, 206), 'magenta': (210, 110, 186)}
+INK_ICONS = {'yellow': (240, 200, 84), 'cyan': (96, 196, 206), 'magenta': (210, 110, 186),
+             'white': (252, 246, 228)}   # 하양: 거의 흰 잉크 (white_icon 이 금빛 테·반짝이를 더한다)
 BOWL_RX, BOWL_RY = 150, 80        # 그릇 입구 (mix_mode.BOWL_RX·RY 와 맞춘다). 위에서 내려다봐 입구가 둥글다
 BOWL_BELLY = 44                   # 입구 앞 테 아래로 보이는 몸통 높이 (위에서 보니 짧다)
 BOWL_W = 360
@@ -93,9 +94,24 @@ BUTTONS = (  # 파일 이름, 글씨, 색, 크기, 글씨 크기
 )
 
 
-def main():
+def white_icon():
+    """하양 잉크병: 흰 병 속 흰 잉크라 잉크 면을 금빛 선으로 긋고, 잉크 위에 금빛 반짝이 둘."""
+    import gen_title_bg as bg
+    img = gen_prepare.ink_icon(INK_ICONS['white']).convert('RGBA')
+    sh = Sheet(56, 64, seed=1399)
+    gold = (232, 186, 70)
+    sh.stroke([(13, 30), (22, 31.5), (34, 29), (43, 30)], 2.2, color=gold, amp=0.2)   # 잉크 면
+    bg.sparkle_stroke(sh, 31, 44, 6, gold, 240, 2.0)
+    bg.sparkle_stroke(sh, 38, 37, 3.5, gold, 220, 1.6)
+    img.alpha_composite(sh.result().convert('RGBA'))
+    return img
+
+
+def main(only=None):
     for name, col in INK_ICONS.items():
-        save(gen_prepare.ink_icon(col), f'ink_{name}.png', gen_prepare.OUT)
+        save(white_icon() if name == 'white' else gen_prepare.ink_icon(col), f'ink_{name}.png', gen_prepare.OUT)
+    if only == 'ink':   # 잉크병만
+        return
     save(recipe(False), 'recipe.png')
     save(recipe(True), 'recipe_on.png')
     save(bowl(), 'bowl.png')
@@ -107,4 +123,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1] if len(sys.argv) > 1 else None)   # 'ink' 를 주면 잉크병만

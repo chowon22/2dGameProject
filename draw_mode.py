@@ -18,7 +18,7 @@
 
 종이 밖을 누르면 물감이 톡 튄다 (들어올 때도 누른 자리에서). 종이 위는 그린 선과 헷갈리지 않게 튀지 않는다.
 
-키: 1~7 잉크, E 지우개, Ctrl+Z 되돌리기, ESC 닫기
+키: 1~8 잉크, E 지우개, Ctrl+Z 되돌리기, ESC 닫기
 """
 import math
 
@@ -58,7 +58,7 @@ ROW_X = 220                     # 줄 내용이 시작하는 x
 PRESET_GAP, MAX_PRESETS = 124, 8
 ARROW_L, ARROW_R = 216, 1222    # 프리셋 줄 양 끝 넘기기 ◀ ▶ x
 FRAME_GAP = 216
-INK_X, INK_LABEL_Y, INK_TOP, INK_STEP = 70, 420, 376, 46   # 잉크 세로 줄: 병 x, '잉크' 글씨 y, 첫 병 y, 병 간격
+INK_X, INK_LABEL_Y, INK_TOP, INK_STEP = 70, 420, 378, 41   # 잉크 세로 줄: 병 x, '잉크' 글씨 y, 첫 병 y, 병 간격 (잉크 8 + 지우개)
 BODY_X, BODY_GAP = ROW_X + 60, 100     # 체형 칸 (INK_Y 줄)
 # 종이들: 종이 칸(AREA) 가운데에 SHEET_GAP 간격으로 나란히, 아랫변을 맞춰서 (pico 좌표).
 # 체형마다 종이 크기가 달라도 늘 칸 가운데에 온다

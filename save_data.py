@@ -29,6 +29,7 @@ SLOTS = 3
 VERSION = 1
 PARTY_MAX = 6   # 필드에 놓는 자리 수: 0~2 앞줄(위·가운데·아래), 3~5 뒷줄
 START_INK = 600  # 처음 검정 잉크 양 (PRD 2.6: 처음엔 검정뿐). 유닛 하나에 보통 150~280 → 처음에 둘쯤 놓을 수 있게
+MIX_WORLD = {'white': 5}   # 이 에피가 열려야 섞을 수 있는 잉크 (하양 = 빛 원소는 에피 5 부터)
 
 current = None        # 지금 하고 있는 세이브 (dict)
 _session_start = None  # 플레이 시간을 재기 시작한 시각
@@ -405,18 +406,32 @@ def format_saved_at(t):
 def stage_name(stage):
     return '여정을 떠나기 전' if stage == 0 else f'여정 {stage}단계'
 
+def mix_open(data, color):
+    """섞은 잉크 color 를 만들 수 있게 열렸는가 (하양은 에피 MIX_WORLD 가 열려야)."""
+    import stages
+    world = MIX_WORLD.get(color)
+    return world is None or stages.world_unlocked(data, world)
+
+
+def mix_yield(color, n, mul=1.0):
+    """재료마다 n 씩 섞어 받는 잉크 (painter.MIX_YIELD x 미니게임 등급 배율 mul, 섞었으면 적어도 1)."""
+    return max(1, round(n * painter.MIX_YIELD.get(color, 1.0) * mul)) if n > 0 else 0
+
+
 def max_mix(data, color):
-    """섞은 잉크 color 를 지금 만들 수 있는 최대 양 (재료 두 잉크의 남은 양 중 적은 쪽)."""
+    """섞은 잉크 color 를 지금 만들 수 있는 최대 양 (재료 잉크들의 남은 양 중 가장 적은 쪽, 잠겼으면 0)."""
+    if not mix_open(data, color):
+        return 0
     left = ink_left(data)
     return max(0, min(left.get(c, 0) for c in painter.MIXES[color]))
 
 
 def mix_ink(data, color, n, made=None):
-    """재료 두 잉크를 n 씩 써서 섞은 잉크 color 를 made 만든다 (기본 n: 1 + 1 -> 1.
-    잉크 섞기 미니게임을 잘하면 더, 못하면 덜). 모자라면 False."""
+    """재료 잉크들을 n 씩 써서 섞은 잉크 color 를 made 만든다 (기본 mix_yield: 1 + 1 -> 1, 하양은 1 + 1 + 1 -> 0.5.
+    잉크 섞기 미니게임을 잘하면 더, 못하면 덜). 모자라거나 잠겼으면 False."""
     if n <= 0 or n > max_mix(data, color):
         return False
     for c in painter.MIXES[color]:
         data['ink'][c] -= n
-    data['ink'][color] = data['ink'].get(color, 0) + (n if made is None else max(0, made))
+    data['ink'][color] = data['ink'].get(color, 0) + (mix_yield(color, n) if made is None else max(0, made))
     return True

@@ -3,7 +3,7 @@
 처음 버전의 수채 잉크 방울처럼, 종이에 잉크가 톡 떨어진 느낌:
 - 가운데는 부드럽게 번지고, 마르며 가장자리에 진한 물 자국이 진다 (wash 의 edge)
 - 둘레로 크고 작은 방울이 제각각 튀고(대부분 몸통 가까이), 몸통에 튀다 만 작은 혹이 붙는다
-- 색은 원소 색(빨·초·파 + 노랑·청록·자홍). 색마다 모양 두 가지
+- 색은 원소 색(빨·초·파 + 노랑·청록·자홍 + 하양). 색마다 모양 두 가지
 
 실행:  python tools/gen_ink_splat.py
 """
@@ -20,6 +20,7 @@ SIZE = 160
 COLORS = {
     'red': (214, 72, 70), 'green': (78, 164, 88), 'blue': (62, 118, 210),
     'yellow': (236, 186, 52), 'cyan': (56, 178, 196), 'magenta': (200, 72, 168),
+    'white': (240, 216, 140),   # 하양: 흰 종이에 묻히지 않게 금빛 도는 상아색
 }
 WHITE = (255, 255, 255)
 
@@ -53,8 +54,10 @@ def splat(color, seed):
     return sh.result()
 
 
-def main():
+def main(only=None):
     for i, (name, col) in enumerate(COLORS.items()):
+        if only and name not in only:
+            continue
         for v in range(2):
             path = os.path.join(OUT, f'ink_splat_{name}_{v}.png')
             splat(col, 700 + i * 10 + v).save(path)
@@ -62,4 +65,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    main(set(sys.argv[1:]))   # 색 이름을 주면 그 색만

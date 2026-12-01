@@ -1,9 +1,11 @@
 """잉크 섞기 화면. 준비 화면의 '잉크 섞기' 를 누르면 그 위에 뜬다 (push_mode).
 
-- 위: 섞을 잉크 쪽지 셋 — 빨강 + 초록 → 노랑(번개), 초록 + 파랑 → 청록(얼음), 빨강 + 파랑 → 자홍(독) (PRD 5장).
-  재료가 없는 쪽지는 흐리게
-- 가운데: 그릇. 고른 두 잉크가 양쪽에 나란히 부어져 있고, 양이 많을수록 높이 찬다 (mix_liquid)
-- 아래: 섞을 양 (-10 / -1 / +1 / +10 / 최대, 마우스 휠). 재료 두 잉크를 양만큼씩 써서 섞은 잉크를 양만큼 만든다 (1 + 1 → 1).
+- 위: 섞을 잉크 쪽지 넷 — 빨강 + 초록 → 노랑(번개), 초록 + 파랑 → 청록(얼음), 빨강 + 파랑 → 자홍(독),
+  빨강 + 초록 + 파랑 → 하양(빛) (PRD 5장). 재료가 없는 쪽지는 흐리게.
+  하양은 에피 5 가 열려야 섞을 수 있고(그 전엔 '잠김'), 만든 양이 다른 잉크의 절반이다 (painter.MIX_YIELD)
+- 가운데: 그릇. 고른 잉크들이 나란히 부어져 있고, 양이 많을수록 높이 찬다 (mix_liquid)
+- 아래: 섞을 양 (-10 / -1 / +1 / +10 / 최대, 마우스 휠). 재료 잉크를 양만큼씩 써서 섞은 잉크를 양만큼 만든다
+  (1 + 1 → 1, 하양은 1 + 1 + 1 → 0.5).
   내 유닛에 놓은 유닛에 드는 잉크는 쓸 수 없다 (save_data.max_mix)
 - 왼쪽: 남은 잉크
 - 섞기: 젓기 미니게임. 그릇 위를 누른 채 한 방향으로 빙빙 돌리면 두 색이 소용돌이치며 섞인다.
@@ -42,7 +44,14 @@ TOAST_TIME = 1.8
 FADE_IN = 0.18
 
 RECIPES = tuple(painter.MIXES)                 # 섞은 잉크들 (쪽지 순서)
-CARD_Y, CARD_GAP, CARD_X0 = 548, 340, 300      # 쪽지 줄
+CARD_Y, CARD_GAP = 548, 296                    # 쪽지 줄 (가운데 맞춤)
+CARD_X0 = W / 2 - CARD_GAP * (len(RECIPES) - 1) / 2
+CARD_SCALE = 0.87                              # 쪽지 그림(330 x 132)을 넷이 들어가게 줄여 그린다
+CARD_W, CARD_H = 330 * CARD_SCALE, 132 * CARD_SCALE
+# 쪽지 안 자리 (쪽지 가운데 기준 x): 재료 병들, '+' 들, '→', 섞은 잉크 병, 이름. 병 크기 (재료, 섞은 잉크)
+CARD_LAYOUT = {2: {'inks': (-108, -40), 'plus': (-74,), 'arrow': 6, 'out': 52, 'name': 80, 'size': ((34, 40), (40, 46))},
+               3: {'inks': (-116, -66, -16), 'plus': (-91, -41), 'arrow': 14, 'out': 48, 'name': 72,
+                   'size': ((28, 33), (36, 42))}}
 BOWL_X, BOWL_Y = 640, 320                      # 그릇 입구 가운데 (tools/gen_mix.py BOWL_TOP)
 BOWL_RX, BOWL_RY = 150, 80                     # 위에서 내려다본 입구 (tools/gen_mix.py 와 같게)
 BOWL_IMG_DY = 244 / 2 - 98                     # 그릇 이미지 가운데 = 입구 가운데보다 이만큼 아래 (이미지 h 244, 입구 y 98)
@@ -116,6 +125,9 @@ def pick_recipe(color):
     global recipe
     if phase != 'pick':
         return
+    if data() and not save_data.mix_open(data(), color):
+        say(f'잠김 | 에피 {save_data.MIX_WORLD[color]}')
+        return
     if color != recipe:
         sound.sfx('select')
     recipe = color
@@ -134,8 +146,8 @@ def grade(q=None):
 
 
 def yield_of(n, q=None):
-    """양 n 을 이 등급으로 섞으면 받는 잉크 (적어도 1)."""
-    return max(1, round(n * grade(q)[1])) if n else 0
+    """양 n 을 이 등급으로 섞으면 받는 잉크 (하양은 절반, 적어도 1)."""
+    return save_data.mix_yield(recipe, n, grade(q)[1])
 
 
 def progress():
@@ -251,7 +263,7 @@ def press_down(mx, my):
     if phase != 'pick' or any(b.click(mx, my) for b in all_buttons()):
         return
     for i, c in enumerate(RECIPES):
-        if abs(mx - card_x(i)) <= 150 and abs(my - CARD_Y) <= 56:
+        if abs(mx - card_x(i)) <= CARD_W / 2 - 10 and abs(my - CARD_Y) <= CARD_H / 2 - 8:
             pick_recipe(c)
             return
 
@@ -346,36 +358,47 @@ def draw_ink_icon(color, x, y, w=34, h=40, alpha=1.0):
 def draw_cards():
     for i, c in enumerate(RECIPES):
         x = card_x(i)
-        a, b = painter.MIXES[c]
+        inks = painter.MIXES[c]
+        lay = CARD_LAYOUT[len(inks)]
+        (iw, ih), (ow, oh) = lay['size']
+        is_open = data() is None or save_data.mix_open(data(), c)
         can = data() is not None and save_data.max_mix(data(), c) > 0
         alpha = 1.0 if can or c == recipe else 0.45
         if phase != 'pick' and c != recipe:
             alpha = 0.3
         img = image('mix', 'recipe_on.png' if c == recipe else 'recipe.png')
         img.opacify(alpha)
-        img.draw(x, CARD_Y)
+        img.draw(x, CARD_Y, CARD_W, CARD_H)
         img.opacify(1)
-        y = CARD_Y + 14
-        draw_ink_icon(a, x - 108, y, alpha=alpha)
-        text.draw('+', x - 74, y - 2, 26, INK, 'c', alpha=alpha)
-        draw_ink_icon(b, x - 40, y, alpha=alpha)
-        text.draw('→', x + 6, y - 2, 26, INK, 'c', alpha=alpha)
-        draw_ink_icon(c, x + 52, y + (3 if c == recipe else 0), 40, 46, alpha=alpha)
-        text.draw(painter.NAMES[c], x + 80, y + 6, 22, INK, alpha=alpha)
-        text.draw(stats.ELEMENT_NAMES[stats.ELEMENT_OF[c]], x + 80, y - 18, 18, SOFT, alpha=alpha)
-        text.draw(f'최대 {save_data.max_mix(data(), c) if data() else 0}', x, CARD_Y - 38, 18, SOFT, 'c', alpha=alpha)
+        y = CARD_Y + 12
+        for ink, dx in zip(inks, lay['inks']):
+            draw_ink_icon(ink, x + dx, y, iw, ih, alpha=alpha)
+        for dx in lay['plus']:
+            text.draw('+', x + dx, y - 2, 24, INK, 'c', alpha=alpha)
+        text.draw('→', x + lay['arrow'], y - 2, 24, INK, 'c', alpha=alpha)
+        draw_ink_icon(c, x + lay['out'], y + (3 if c == recipe else 0), ow, oh, alpha=alpha)
+        text.draw(painter.NAMES[c], x + lay['name'], y + 6, 22, INK, alpha=alpha)
+        text.draw(stats.ELEMENT_NAMES[stats.ELEMENT_OF[c]], x + lay['name'], y - 18, 18, SOFT, alpha=alpha)
+        if is_open:
+            word = f'최대 {save_data.max_mix(data(), c) if data() else 0}'
+            if c in painter.MIX_YIELD:
+                word += f'  |  x{painter.MIX_YIELD[c]:g}'
+        else:
+            word = f'잠김  |  에피 {save_data.MIX_WORLD[c]}'
+        text.draw(word, x, CARD_Y - 34, 18, SOFT, 'c', alpha=alpha)
 
 
 def draw_bowl():
     """그릇: 안쪽(벽 + 물감, 매 프레임 새로 그린 한 장) 위에 그릇 그림을 얹어 테두리가 가장자리를 덮는다."""
     global liquid_img
-    a, b = (painter.RGB[c] for c in painter.MIXES[recipe])
+    a, b, *rest = (painter.RGB[c] for c in painter.MIXES[recipe])
     goal = painter.RGB[recipe]
     k = 1.0 if phase == 'done' else (progress() if phase == 'stir' else 0.0)
     level = mix_liquid.level_of(amount)
     twist = swirl if phase != 'pick' else 0.12 * math.sin(t * 1.3)   # 고를 때는 살랑살랑만
     # 반 크기로 그려 두 배로 늘린다 (물감은 부드러워도 되고, 매 프레임 그리는 몫이 1/4)
-    rgba = mix_liquid.render(BOWL_RX / LIQUID_SCALE, BOWL_RY / LIQUID_SCALE, a, b, goal, k, twist, level)
+    rgba = mix_liquid.render(BOWL_RX / LIQUID_SCALE, BOWL_RY / LIQUID_SCALE, a, b, goal, k, twist, level,
+                             c=rest[0] if rest else None)
     if liquid_img is None:
         liquid_img = LiveImage(rgba.shape[1], rgba.shape[0], rgba)
         SDL_SetTextureScaleMode(liquid_img.texture, SDL_ScaleModeLinear)   # 늘려도 계단지지 않게
@@ -399,15 +422,15 @@ def draw_amount():
         text.draw(str(amount), 640, AMOUNT_Y + 6, 44, INK, 'c')
         text.draw('양', 640, AMOUNT_Y - 30, 18, SOFT, 'c')
         mix_button.draw(1.0 if amount else 0.4)
-    a, b = painter.MIXES[recipe]
     n = amount
-    line = f'{painter.NAMES[a]} -{n}  |  {painter.NAMES[b]} -{n}   →   {painter.NAMES[recipe]} +{yield_of(n, 0)}~{yield_of(n, 1)}'
+    cost = '  |  '.join(f'{painter.NAMES[c]} -{n}' for c in painter.MIXES[recipe])
+    line = f'{cost}   →   {painter.NAMES[recipe]} +{yield_of(n, 0)}~{yield_of(n, 1)}'
     if phase == 'stir':
         p = progress()
         text.draw('그릇 위를 누른 채 빙빙 젓기', 640, 140, 24, INK, 'c')
         stat_view._bar(440, 106, 400, p, painter.RGB[recipe])
         text.draw(f'{round(p * 100)}%', 856, 105, 20, SOFT)
-        line = f'{painter.NAMES[a]} -{n}  |  {painter.NAMES[b]} -{n}   →   {painter.NAMES[recipe]} +{yield_of(n)}'
+        line = f'{cost}   →   {painter.NAMES[recipe]} +{yield_of(n)}'
         text.draw(line, 640, 72, 20, SOFT, 'c')
         text.draw('ESC: 그만두기', 640, 34, 18, SOFT, 'c')
         draw_meter()

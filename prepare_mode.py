@@ -39,7 +39,7 @@ FADE_IN = 0.6
 TOAST_TIME = 1.8
 INK = (86, 68, 106)
 INK_COLORS = painter.COLORS
-HUD_W, HUD_GAP = 660, 88   # 잉크 쪽지 폭, 잉크 사이 간격
+HUD_W, HUD_GAP = 740, 88   # 잉크 쪽지 폭, 잉크 사이 간격 (잉크 여덟 가지)
 IMAGES = ['sky', 'far', 'mid', 'ground', 'boy_line_0', 'boy_line_1', 'boy_line_2', 'shadow', 'hud', 'toast'] + \
     [f'ink_{c}' for c in INK_COLORS]
 
@@ -200,7 +200,7 @@ def draw_boy():
 
 
 def draw_hud():
-    hud.draw(HUD_W / 2 + 14, 646, HUD_W, hud.h)   # 잉크 일곱 가지가 들어가게 옆으로 늘린다
+    hud.draw(HUD_W / 2 + 14, 646, HUD_W, hud.h)   # 잉크 여덟 가지가 들어가게 옆으로 늘린다
     # 남은 잉크: 내 유닛에 놓은 유닛들에 드는 만큼 빠져 있다 (빼면 돌아온다)
     ink = save_data.ink_left(save_data.current) if save_data.current else {c: 0 for c in INK_COLORS}
     for i, c in enumerate(INK_COLORS):
