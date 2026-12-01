@@ -31,10 +31,10 @@ from ui_button import Button
 W, H = 1280, 720
 GROUND = 160            # 땅 윗선 (pico y). tools/gen_prepare.py 의 GROUND_Y(PIL 560) 와 같은 자리
 BOY_X = 400             # 소년이 달려와 멈추는(제자리 달리기) x
-BOY_FEET = 172 - 90     # 스프라이트 가운데에서 발바닥까지 (tools/boy_line.py FEET, 150x180 을 1:1 로 그림)
+BOY_FEET = 176 - 89     # 스프라이트 가운데에서 발바닥까지 (tools/slice_boy_run.py 출력, 123x178 을 1:1 로 그림)
 ENTER_TIME = 1.6        # 왼쪽 밖에서 BOY_X 까지 달려 들어오는 시간
-RUN_FPS = 10
-RUN_CYCLE = (0, 1, 2, 1)
+RUN_FPS = 12
+RUN_FRAMES = 8         # boy_run_0..7: 달리기 한 바퀴
 # 층마다 흘러가는 빠르기 (px/초). 멀수록 느리다
 SPEED = {'far': 14, 'mid': 60, 'ground': 170}
 FADE_IN = 0.6
@@ -42,7 +42,7 @@ TOAST_TIME = 1.8
 INK = (86, 68, 106)
 INK_COLORS = painter.COLORS
 HUD_W, HUD_GAP = 740, 88   # 잉크 쪽지 폭, 잉크 사이 간격 (잉크 여덟 가지)
-IMAGES = ['sky', 'far', 'mid', 'ground', 'boy_line_0', 'boy_line_1', 'boy_line_2', 'shadow', 'hud', 'toast'] + \
+IMAGES = ['sky', 'far', 'mid', 'ground'] + [f'boy_run_{i}' for i in range(RUN_FRAMES)] + ['shadow', 'hud', 'toast'] + \
     [f'ink_{c}' for c in INK_COLORS]
 
 layers = {}
@@ -117,7 +117,7 @@ def episode_layers():
 def init():
     global layers, boys, buttons, splashes, fade, shadow, hud, toast_img, ink_icons, t, scroll, toast
     layers = episode_layers()
-    boys = [image('prepare', f'boy_line_{i}.png') for i in range(3)]
+    boys = [image('prepare', f'boy_run_{i}.png') for i in range(RUN_FRAMES)]
     shadow = image('prepare', 'shadow.png')
     hud = image('prepare', 'hud.png')
     toast_img = image('prepare', 'toast.png')
@@ -200,11 +200,11 @@ def draw_layer(name, y):
 
 
 def draw_boy():
-    frame = RUN_CYCLE[int(t * RUN_FPS) % len(RUN_CYCLE)]
+    frame = int(t * RUN_FPS) % RUN_FRAMES
     x = boy_x()
     shadow.draw(x + 2, GROUND - 2, shadow.w * 0.55, shadow.h * 0.6)
     img = boys[frame]
-    img.draw(round(x), GROUND - 4 + BOY_FEET)   # 선 굵기가 배경과 같게 1:1 로
+    img.draw(round(x), GROUND - 4 + BOY_FEET)   # 1:1 로
 
 
 def draw_hud():
