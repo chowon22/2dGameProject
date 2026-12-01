@@ -104,13 +104,13 @@ def back_to_title():
 
 
 def episode_layers():
-    """지금 에피에 맞는 배경 층 (stages.current_world). 에피 1~7 은 그 에피 전투 배경(tools/gen_battle_bg.py),
-    흘러가는 층은 이음매 없는 *_tile.png. 에피 0 이나 그림이 없으면 준비 화면 배경."""
+    """지금 에피에 맞는 배경 층 (stages.current_world). 그 에피 전투 배경(tools/gen_battle_bg.py, 에피 0 은 흑백 숲),
+    흘러가는 층은 이음매 없는 *_tile.png. 그림이 없거나 세이브가 없으면 준비 화면 배경."""
     w = stages.current_world(save_data.current) if save_data.current else 0
     out = {}
     for name in ('sky', 'far', 'mid', 'ground'):
         mine = f'w{w}_{name}.png' if name == 'sky' else f'w{w}_{name}_tile.png'
-        out[name] = image('battle', mine) if w > 0 and exists('battle', mine) else image('prepare', name + '.png')
+        out[name] = image('battle', mine) if exists('battle', mine) else image('prepare', name + '.png')
     return out
 
 

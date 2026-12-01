@@ -4,7 +4,7 @@
 - far.png    1280x720      먼 풍경 (화면에선 80px 위로 올려 그린다)
 - mid.png    1280x720      땅 바로 뒤 (땅 윗선 PIL y GROUND_Y)
 - ground.png 1280x180      땅 띠 (화면에선 높이 270 으로 늘려 그린다, 윗선은 위에서 20px)
-- *_tile.png (에피 1~7 far·mid·ground): 준비 화면에서 끝없이 흘러가는 층. 거울로 붙인 2560 폭 (prepare_mode)
+- *_tile.png (에피 0~7 far·mid·ground): 준비 화면에서 끝없이 흘러가는 층. 거울로 붙인 2560 폭 (prepare_mode)
 
 에피 0 흑백 숲 / 1 불타던 언덕 / 2 덩굴 늪 / 3 얼어붙은 호수 / 4 바람 골짜기 / 5 모래 들판 / 6 구름 다리 / 7 남자의 작업실
 
@@ -613,7 +613,7 @@ def main():
             if w == 0:   # 흑백 숲: 남은 색(나무 줄기 등)까지 모두 잿빛으로
                 img = desaturate(img)
             save(img.convert('RGB') if name == 'sky' else img, f'w{w}_{name}.png')
-            if name != 'sky' and w > 0:   # 준비 화면은 층이 옆으로 끝없이 흘러가서, 거울로 붙인 두 배 폭 이음매 없는 한 장
+            if name != 'sky':   # 준비 화면은 층이 옆으로 끝없이 흘러가서, 거울로 붙인 두 배 폭 이음매 없는 한 장
                 save(mirror_tile(img), f'w{w}_{name}_tile.png')
 
 
