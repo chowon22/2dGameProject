@@ -1230,11 +1230,85 @@ BOSSES = {'turtle': turtle, 'bird': bird, 'snake': snake, 'flower': flower, 'cra
           'drum': drumcloud, 'whale': whale, 'desk': stationery, 'ink': inkbottle}
 
 
+# ================================================================ 체력바 자리
+# 전투 화면은 부위 체력바를 point 에서 BAR_DY 아래(PIL)에 그리고, 그 위에 이름, 오른쪽에 원소 마크·잠김을 쓴다
+BAR_DY = 18
+BAR_LEFT, BAR_RIGHT, BAR_UP, BAR_DOWN = 46, 96, 34, 10   # 체력바 가운데 기준 글씨까지 차지하는 칸
+BAR_GAP = 10                                               # 부위 그림 위 끝과 체력바 사이
+BAR_TOP = -110                                             # 도화지 위로 이만큼까지 (화면 위쪽 버튼 줄 아래)
+
+
+def place_bars(names):
+    """부위마다 체력바 자리(point)를 그림에서 정한다: 부위 그림 가운데 위로, 다른 부위 체력바와 겹치면 더 위로,
+    위에 자리가 없으면 부위 아래로. 탑 칸(center)은 손으로 정한 옆자리 그대로."""
+    from PIL import Image, ImageChops
+    import json
+    with open(os.path.join(cut.ROOT, 'data', 'monsters.json'), encoding='utf-8') as f:
+        cores = {k: m.get('core', False) for k, m in json.load(f).items()}
+    boxes = []
+    todo = []
+    masks = {n: Image.open(os.path.join(cut.ROOT, 'image', 'boss', n + '.png')).getchannel('A').point(lambda a: 255 if a > 60 else 0)
+             for n in names}
+    for n in names:
+        if 'center' in META[n]:
+            continue
+        seen = masks[n]
+        for o in names:   # 앞 부위에 가려진 곳은 빼고 보이는 데만
+            if META[o]['z'] > META[n]['z']:
+                seen = ImageChops.subtract(seen, masks[o])
+        box = seen.getbbox() or masks[n].getbbox()
+        x0, y0, x1, y1 = box
+        core = cores.get(n, False)
+        half = (0, y0, seen.size[0], (y0 + y1) // 2) if not core else (0, (y0 + y1) // 2, seen.size[0], y1 + 1)
+        hx0, _, hx1, _ = seen.crop(half).getbbox() or box   # 위 절반(핵은 아래 절반)의 가운데: 줄·꼬리에 끌려가지 않게
+        todo.append((y0, n, (hx0, y0, hx1, y1), seen.size, core))
+    for _, n, (x0, y0, x1, y1), (w, h), core in sorted(todo, key=lambda t: (t[4], t[0])):
+        cx = min(max((x0 + x1) / 2, BAR_LEFT + 4), w - BAR_RIGHT - 4)
+        if core:   # 몸통(핵)은 몸 바로 아래 (에피 0 대장처럼): 뒤 부위 위에 얹히지 않게
+            by = y1 + BAR_GAP + BAR_UP
+            while any(overlap(cx, by, b) for b in boxes):
+                by += BAR_UP + BAR_DOWN + 4
+            boxes.append((cx, by))
+            META[n]['point'] = [round(cx), round(by - BAR_DY)]
+            continue
+        by = y0 - BAR_GAP - BAR_DOWN
+        while any(overlap(cx, by, b) for b in boxes):
+            by -= BAR_UP + BAR_DOWN + 4
+        if by - BAR_UP < BAR_TOP:   # 위에 자리가 없다: 부위 아래로
+            by = y1 + BAR_GAP + BAR_UP
+            while any(overlap(cx, by, b) for b in boxes):
+                by += BAR_UP + BAR_DOWN + 4
+        boxes.append((cx, by))
+        META[n]['point'] = [round(cx), round(by - BAR_DY)]
+
+
+def overlap(cx, by, other):
+    ox, oy = other
+    return (cx - BAR_LEFT < ox + BAR_RIGHT and ox - BAR_LEFT < cx + BAR_RIGHT and
+            by - BAR_UP < oy + BAR_DOWN and oy - BAR_UP < by + BAR_DOWN)
+
+
+def sync_points():
+    """data/monsters.json 의 부위 point 를 META 와 맞춘다 (그 줄의 "point": [x, y] 만 바꾼다)."""
+    import re
+    path = os.path.join(cut.ROOT, 'data', 'monsters.json')
+    text = open(path, encoding='utf-8').read()
+    for n, m in META.items():
+        pat = re.compile(r'("%s": \{.*?"point": )\[[^\]]*\]' % re.escape(n), re.S)
+        text, k = pat.subn(lambda mo: mo.group(1) + '[%d, %d]' % tuple(m['point']), text, count=1)
+        if not k:
+            print('no json entry', n)
+    open(path, 'w', encoding='utf-8').write(text)
+
+
 def main():
     want = sys.argv[1:]
     for name, fn in BOSSES.items():
         if not want or any(name.startswith(w) for w in want):
+            before = set(META)
             fn()
+            place_bars([n for n in META if n not in before])
+    sync_points()
 
 
 if __name__ == '__main__':
