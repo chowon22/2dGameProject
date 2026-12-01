@@ -1,8 +1,10 @@
 """원소 안내 화면. 준비 화면의 '원소' 를 누르면 그 위에 뜬다 (push_mode).
 
-칸 둘 (위 오른쪽 칸 버튼):
+칸 셋 (위 오른쪽 칸 버튼):
 - 원소: 원소마다 마크, 재료(잉크병), 강한 원소, 약한 원소, 원소 효과. 아래에 원소·세기 규칙
 - 상성표: 치는 원소(줄) x 맞는 원소(칸) 배율표 (세기 100% 기준). 아래에 배율 식
+- 직업: 탱커·근접 딜러·원거리 딜러·서포터 네 칸. 역할 마크, 100% 능력치·스피드·사거리, 스킬과 설명.
+  아래에 모두 할 수 있는 행동과 체형
 숫자는 모두 stats·battle 상수에서 가져와 규칙을 고치면 안내도 따라 바뀐다.
 - 닫기, ESC 닫기
 """
@@ -10,6 +12,7 @@ from pico2d import (clear_canvas, update_canvas, draw_rectangle, SDL_QUIT, SDL_K
                     SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT, SDLK_ESCAPE)
 
 import battle
+import frames
 import game_framework
 import name_field
 import painter
@@ -28,8 +31,8 @@ INK = prepare_mode.INK
 SOFT = (150, 128, 170)
 WIN, LOSE = (70, 150, 100), (200, 80, 90)
 FADE_IN = 0.18
-TABS = ('elements', 'chart')
-TAB_X0, TAB_GAP, TAB_Y = 890, 190, 652
+TABS = ('elements', 'chart', 'roles')
+TAB_X0, TAB_GAP, TAB_Y = 700, 190, 652
 ELEMENTS = ('fire', 'grass', 'water', 'lightning', 'ice', 'poison', 'light')
 INK_OF = {v: k for k, v in stats.ELEMENT_OF.items()}   # 원소 → 잉크 색
 
@@ -38,6 +41,10 @@ COL_MARK, COL_NAME, COL_MAKE, COL_WIN, COL_LOSE, COL_EFFECT = 70, 104, 200, 436,
 ROW_HEAD, ROW_TOP, ROW_STEP = 590, 538, 56
 # 상성표: 칸 크기, 왼쪽 위 칸 가운데
 CELL_W, CELL_H, GRID_X, GRID_Y = 112, 52, 320, 540
+# 직업 칸: 2 x 2 (왼쪽 위 탱커, 오른쪽 위 근딜, 왼쪽 아래 원딜, 오른쪽 아래 서포터)
+ROLE_AT = {'tank': (64, 584), 'melee': (660, 584), 'ranged': (64, 380), 'support': (660, 380)}
+ROLE_LINE = 30
+REACH_NAMES = {'near': '근거리', 'far': '원거리'}
 
 tab = 'elements'
 buttons = []
@@ -58,6 +65,24 @@ def effect_text(el):
         'poison': f'공격 시 {b.POISON_TURNS}턴 독 (턴마다 공격력 x{b.POISON_RATE:g})',
         'light': f'공격력 x{b.LIGHT_POWER:g}  |  공격 시 다음 턴 {b.BLIND_MISS * 100:g}% 빗나감',
     }[el]
+
+
+def role_skills(role):
+    """직업마다 (스킬 이름, 설명) 목록. 서포터는 지원 행동도 스킬처럼 맨 앞에."""
+    b = battle
+    desc = {
+        'taunt': f'이번 턴 적의 공격을 내게  |  받는 피해 x{b.TAUNT_GUARD:g}',
+        'drain': f'평타 x{b.DRAIN_POWER:g} 피해  |  깎은 체력의 {b.DRAIN_RATE * 100:g}% 회복',
+        'scatter': f'닿는 적 모두 평타 x{b.SCATTER_POWER:g}  |  {b.SCATTER_COOLDOWN}턴에 한 번',
+        'aim': f'한 턴 모으고 다음 턴 평타 x{b.AIM_POWER:g}',
+        'share': f'내 체력 {b.SHARE_COST * 100:g}% 깎아 그 {b.SHARE_GIVE * 100:g}% 만큼 다른 아군 모두 치료  |  {b.SHARE_COOLDOWN}턴에 한 번',
+        'cleanse': f'{b.CLEANSE_CHANCE * 100:g}% 로 상태 이상 풀기, {b.WARD_TURNS}턴 막기  |  {b.CLEANSE_COOLDOWN}턴에 한 번',
+        'swap': '아군 둘의 자리 맞바꾸기',
+    }
+    out = [(b.SKILLS[s]['name'], desc[s]) for s in b.ROLE_SKILLS[role]]
+    if role == 'support':
+        out.insert(0, ('지원', f'아군 치료 {b.HEAL_BASE} + 버프량 (잉크 씀)  |  이번 턴 공격 x{b.POWER_UP:g}'))
+    return out
 
 
 def mul(a, d, s=1.0):
@@ -209,6 +234,28 @@ def draw_chart():
     text.draw(f'강할 때 x(1.25 + 0.25 x 세기)  |  약할 때 x{stats.LOSE_MUL:g}, 원소 효과 없음', 60, y - 32, 20, SOFT)
 
 
+def draw_roles():
+    names = {r['id']: r['name'] for r in frames.ROLES}
+    for role in frames.IDS:
+        x, y = ROLE_AT[role]
+        hp, atk, buff = stats.STANDARD[role]
+        unit_cards.draw_mark(role, x + 17, y, 34)
+        text.draw(names[role], x + 44, y - 1, 26, INK)
+        line = f'체력 {hp}  |  공격 {atk}' + (f'  |  버프 {buff}' if buff else '') +             f'  |  스피드 {stats.SPEED[role]}  |  {REACH_NAMES[battle.reach_of({"role": role})]}'
+        text.draw(line, x + 44 + text.image(names[role], 26, INK).w + 18, y - 3, 18, SOFT)
+        for i, (name, desc) in enumerate(role_skills(role)):
+            ly = y - 42 - ROLE_LINE * i
+            text.draw(name, x + 10, ly, 21, INK)
+            text.draw(desc, x + 118, ly - 1, 18, INK)
+    y = 150
+    text.draw(f'모든 직업: 이동  |  수비 (받는 피해 x{battle.DEFEND_MUL:g})  |  공격 (평타)  |  넘기기', 60, y, 20, SOFT)
+    bodies = '  |  '.join(
+        f'{frames.BODY_NAMES[b]} 체력 x{stats.BODY_MUL[b][0]:g} 공격 x{stats.BODY_MUL[b][1]:g} 스피드 {stats.BODY_SPEED[b]:+d}'
+        for b in frames.BODIES)
+    text.draw(f'능력치는 검정 잉크 100 기준 (검정 1 = 1%)  |  체형: {bodies}', 60, y - 32, 18, SOFT)
+    text.draw('스킬은 행동에서 고른다  |  쿨타임 스킬은 쓴 턴부터 센다', 60, y - 62, 18, SOFT)
+
+
 def draw():
     clear_canvas()
     prepare_mode.draw_scene()
@@ -218,7 +265,7 @@ def draw():
         b.draw()
     sel = tab_buttons[tab]   # 고른 칸: 밑에 펜 밑줄
     image('draw', 'ink_wave.png').draw(sel.x, sel.y - 36, 120, 12)
-    {'elements': draw_elements, 'chart': draw_chart}[tab]()
+    {'elements': draw_elements, 'chart': draw_chart, 'roles': draw_roles}[tab]()
     for s in splashes:
         s.draw()
     if t < FADE_IN:
