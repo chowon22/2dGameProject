@@ -266,7 +266,7 @@ def make_views():
             continue
         x, y = e['at'] or spot('enemy', e['slot'])   # at: 칸 자리 대신 정한 화면 자리 (7-7 남자: 보스 뒤 오른쪽)
         views.append({'f': f, 'x': x, 'y': y, 'img': image(*e['image']), 'k': MONSTER_SCALE * e['scale'],
-                      'name': e['name'], 'dead_t': 0.0, 'behind': e['behind']})
+                      'name': e['name'], 'dead_t': 0.0, 'behind': e['behind'], 'pad': top_pad(*e['image'])})
     return allies, enemies
 
 
@@ -1279,11 +1279,19 @@ def head_y(v):
     """그림 꼭대기 y (이름·고른 행동·상태 글씨를 이 위로 쌓는다). 보스 부위는 체력바 바로 위."""
     if 'part' in v:
         return v['y'] - 10
+    if v.get('behind'):   # 보스 뒤에 선 적(7-7 남자): 머리 위는 창문, 발은 검은 신발이라 체력바 아래 밝은 바닥에
+        return v['y'] - 62
     if v.get('rig'):
         return v['y'] + v['rig'].h
-    if v.get('img'):
-        return v['y'] + v['img'].h * v['k'] + 4
+    if v.get('img'):   # 그림 위쪽 빈칸(pad)은 빼고 (7-7 남자는 모자 위가 비어 있다)
+        return v['y'] + (v['img'].h - v.get('pad', 0)) * v['k'] + 4
     return v['y'] + 100
+
+
+def top_pad(*parts):
+    """그림 위쪽의 빈 줄 수 (PIL 좌표, 그림이 처음 나오는 줄)."""
+    w, h, data = mask(*parts, grow=0)
+    return next((r for r in range(h) if any(data[r * w:(r + 1) * w])), 0)
 
 
 def swing(u):
