@@ -99,6 +99,8 @@ BOLT_FRAMES = 3
 GROW_FRAMES = 6
 SHARDS = 7                                 # 얼음 깰 때 흩어지는 조각 수
 NO_HIT_TINT = (255, 90, 90)                # 못 치는 부위 빛: 노란 빛(255, 206, 84) x 이 색 → 빨강
+FOOT_BAND = 40                             # 보스 발밑 원: 몸통 그림 아래 이만큼 띠의 가운데에
+FOOT_BACK = 26                             # 보스 발밑 원을 발밑에서 이만큼 뒤(화면 위)로
 SPOT_MID = {False: 52, True: 50}           # spot.png / spot_on.png 그림의 실제 가운데 x (도화지 104px)
 MASK_GROW = 6                              # 부위 누르는 곳을 그림보다 넓힌 픽셀 (assets.mask grow)
 HURT_MIN = stats.HURT_MIN                  # 쓰러질 때 여기서부터 사라진다
@@ -1297,10 +1299,10 @@ def boss_foot(parts):
     core = next((v for v in parts if v['f'].core), None)
     if not core:
         return None
-    if 'foot' not in core:   # 몸통 그림의 맨 아래 줄 가운데 (도화지 좌표, 한 번만 찾는다)
-        w, h, data = core['mask']
+    if 'foot' not in core:   # 몸통 그림 아래쪽 띠(FOOT_BAND)의 가운데 (도화지 좌표, 한 번만 찾는다)
+        w, h, data = core['mask']   # 맨 아래 한 줄만 보면 다리 하나(거북 발톱)에 쏠린다
         y = next(y for y in range(h - 1, -1, -1) if any(data[y * w:(y + 1) * w]))
-        xs = [x for x in range(w) if data[y * w + x]]
+        xs = [x for yy in range(max(0, y - FOOT_BAND), y + 1) for x in range(w) if data[yy * w + x]]
         core['foot'] = ((min(xs) + max(xs)) / 2, y - MASK_GROW)
     return part_xy(core, *core['foot'])
 
@@ -1323,6 +1325,7 @@ def draw_boss():
         if on or mode == 'attack':   # 가리키면 노란 원, 공격 고르는 중이면 옅은 원
             spot_img = image('draw', 'spot_on.png' if on else 'spot.png')
             sx, sy = boss_foot(parts) or (gx, gy)
+            sy += FOOT_BACK   # 발밑보다 조금 뒤(위)로: 원이 발 앞으로 튀어나오지 않게
             k = gw * 1.15 / spot_img.w
             sx += (spot_img.w / 2 - SPOT_MID[bool(on)]) * k   # 원 그림이 도화지 가운데에서 비껴 있는 만큼 (크게 늘리면 티가 난다)
             spot_img.draw(sx, sy, spot_img.w * k, spot_img.h * k)
