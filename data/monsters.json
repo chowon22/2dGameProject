@@ -139,5 +139,5 @@
     "part": {"z": -1, "pivot": [350, 350], "point": [360, 132], "hit": [384, 164, 464, 380], "scale": 1.0}},
   "ink_core": {"name": "잉크통", "image": ["boss", "ink_core.png"], "element": null, "hp": 830, "atk": 38.0, "speed": 2, "pattern": ["ink_flood"], "dist": 0, "boss": "ink", "boss_name": "잉크통 지킴이", "core": true, "drop": {"black": 279},
     "part": {"z": 0, "pivot": [280, 250], "point": [280, 390], "hit": [166, 90, 394, 360], "scale": 1.0}},
-  "ink_man": {"name": "남자", "image": ["monster", "man.png"], "scale": 0.945, "role": "support", "element": null, "hp": 498, "atk": 1, "buff": 30, "speed": 3, "reach": "far", "at": [1150, 236], "behind": true, "drop": {"black": 300}}
+  "ink_man": {"name": "남자", "image": ["monster", "man.png"], "scale": 0.945, "role": "support", "element": null, "hp": 498, "atk": 1, "buff": 30, "speed": 3, "reach": "far", "at": [1195, 172], "behind": true, "drop": {"black": 300}}
 }
